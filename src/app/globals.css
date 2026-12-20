@@ -1,0 +1,425 @@
+@import "tailwindcss";
+
+/* Winter Watch — "lit windows on a cold street".
+   Cold pavement background, warm paper-white surfaces, one navy ink, amber only
+   for warmth and help that is on its way. Green and red are reserved for status. */
+@theme {
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+
+  --color-ink: #13293d;
+  --color-navy: #0f2740;
+  --color-blue: #1b4a73;
+  --color-frost: #e8edf1;
+  --color-mist: #dbe3ea;
+  --color-paper: #fffdf8;
+  --color-paper-soft: #f8f2e7;
+  --color-line: #d2dae1;
+  --color-line-strong: #9fb0bf;
+  --color-muted: #42556a;
+  --color-muted-soft: #e2e8ee;
+  --color-safe: #176b4d;
+  --color-safe-soft: #e4f2ec;
+  --color-help: #b42318;
+  --color-help-soft: #fcebe8;
+  --color-amber: #f3b33d;
+  --color-amber-deep: #7a4206;
+  --color-amber-soft: #fdf1d8;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-frost);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-weight: 500;
+    font-feature-settings: "ss01" on, "cv11" on;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  strong,
+  b {
+    font-weight: 700;
+  }
+
+  body.snow-brushing,
+  body.snow-brushing * {
+    user-select: none !important;
+  }
+
+  ::selection {
+    background: var(--color-amber);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 3px solid #1b5e9c;
+    outline-offset: 2px;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  input[type="checkbox"] {
+    accent-color: var(--color-blue);
+  }
+}
+
+@layer components {
+  .wrap {
+    @apply mx-auto w-full max-w-6xl px-5 sm:px-8;
+  }
+
+  .skip-link {
+    position: absolute;
+    left: -9999px;
+    top: 0;
+    z-index: 2000;
+    border-radius: 10px;
+    background: var(--color-navy);
+    color: #fff;
+    padding: 0.85rem 1.25rem;
+    font-weight: 800;
+  }
+
+  .skip-link:focus {
+    position: fixed;
+    left: 1rem;
+    top: 1rem;
+  }
+
+  .on-dark :focus-visible {
+    outline-color: var(--color-amber);
+  }
+
+  /* Calm tactile controls: crisp bevel edge, colour changes only, no lift. */
+  .btn {
+    @apply inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[10px] border-2 border-transparent px-5 py-3 text-[0.95rem] font-extrabold leading-none transition-[background-color,border-color,color] duration-150 disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .btn-lg {
+    @apply min-h-14 px-6 text-base;
+  }
+
+  .btn-sm {
+    @apply min-h-12 px-4 py-2.5 text-sm;
+  }
+
+  .btn-primary {
+    @apply bg-navy text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(15,39,64,0.18)] hover:bg-blue;
+  }
+
+  .btn-dark {
+    @apply bg-navy text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(15,39,64,0.18)] hover:bg-blue;
+  }
+
+  .btn-secondary {
+    @apply border-line-strong bg-paper text-ink shadow-[inset_0_1px_0_#fff,0_1px_2px_rgba(15,39,64,0.06)] hover:border-blue hover:bg-paper-soft;
+  }
+
+  .btn-amber {
+    @apply border-[#d9971e] bg-amber text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_1px_2px_rgba(15,39,64,0.1)] hover:bg-[#f8c25c];
+  }
+
+  .btn-ghost {
+    @apply text-blue hover:bg-mist;
+  }
+
+  .btn-danger {
+    @apply bg-help text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(15,39,64,0.14)] hover:bg-[#981d13];
+  }
+
+  .field {
+    @apply min-h-12 w-full rounded-[10px] border border-line-strong bg-white px-3.5 py-3 text-base font-medium text-ink shadow-[inset_0_1px_2px_rgba(15,39,64,0.05)] transition-[border-color] duration-150 placeholder:font-normal placeholder:text-muted/75;
+  }
+
+  .field:hover {
+    border-color: #7d94a8;
+  }
+
+  .field:focus {
+    border-color: var(--color-blue);
+    outline: 3px solid rgba(27, 74, 115, 0.25);
+    outline-offset: 1px;
+  }
+
+  .panel {
+    @apply rounded-[18px] border border-[#c7d3de] bg-paper shadow-[0_1px_2px_rgba(15,39,64,0.05),0_6px_18px_rgba(15,39,64,0.045)];
+  }
+
+  .tag {
+    @apply inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[13px] font-bold leading-5;
+  }
+
+  .text-link {
+    @apply font-bold text-blue underline decoration-blue/40 decoration-2 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-blue;
+  }
+
+  .eyebrow {
+    @apply text-[13px] font-bold text-blue;
+  }
+
+  .status-dot {
+    @apply inline-block h-2.5 w-2.5 shrink-0 rounded-full;
+  }
+
+  /* Small "lit window" status marker: colour, glyph and a word always together. */
+  .status-mark {
+    @apply grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-extrabold leading-none text-white;
+  }
+}
+
+/* ---------- Loading ---------- */
+
+.skeleton {
+  background: #d9e1e8;
+  border-radius: 10px;
+}
+
+/* ---------- Live indicator (steady, no looping pulse) ---------- */
+
+.live-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 9999px;
+  background: #1f8a63;
+}
+
+/* The one entrance animation in the app, used on the landing hero. */
+@keyframes ww-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise-in {
+  animation: ww-rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* ---------- Leaflet map ---------- */
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  background-color: #dbe4ea;
+  background-image: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.4) 0 1px, transparent 1px 34px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0 1px, transparent 1px 34px);
+}
+
+.leaflet-container a {
+  color: var(--color-blue);
+}
+
+.leaflet-control-zoom a {
+  color: var(--color-ink) !important;
+  font-weight: 800;
+}
+
+.leaflet-bar {
+  border: 1px solid var(--color-line-strong) !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+  box-shadow: none !important;
+}
+
+.leaflet-bar a:first-child {
+  border-top-left-radius: 9px !important;
+  border-top-right-radius: 9px !important;
+}
+
+.leaflet-bar a:last-child {
+  border-bottom-left-radius: 9px !important;
+  border-bottom-right-radius: 9px !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(255, 253, 248, 0.9) !important;
+  color: #42556a !important;
+  font-size: 11px !important;
+  padding: 2px 6px !important;
+  border-top-left-radius: 8px;
+}
+
+.ww-marker-wrap {
+  background: transparent;
+  border: 0;
+}
+
+.ww-marker {
+  --pin: #5c6f82;
+  position: relative;
+  display: flex;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 3px solid #fff;
+  background: var(--pin);
+  color: #fff;
+  font: 800 18px/1 var(--font-sans);
+}
+
+.ww-marker::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 11px solid var(--pin);
+}
+
+.ww-marker--safe {
+  --pin: #176b4d;
+}
+
+.ww-marker--needs_help {
+  --pin: #b42318;
+}
+
+.ww-marker--not_checked_in {
+  --pin: #5c6f82;
+}
+
+.ww-marker.is-priority {
+  outline: 3px solid var(--color-amber);
+  outline-offset: 1px;
+}
+
+.ww-marker__star {
+  position: absolute;
+  top: -11px;
+  right: -11px;
+  display: flex;
+  width: 19px;
+  height: 19px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 2px solid #fff;
+  background: var(--color-amber);
+  color: var(--color-ink);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.ww-marker.is-selected {
+  outline: 3px solid var(--color-navy);
+  outline-offset: 2px;
+}
+
+.ww-marker.is-selected.is-priority {
+  outline: 3px solid var(--color-navy);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--color-amber);
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  color: var(--color-ink);
+}
+
+.leaflet-popup-content {
+  margin: 10px 14px;
+  font: 700 13px/1.45 var(--font-sans);
+}
+
+.ww-popup small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* ---------- Motion preferences and print ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  body {
+    background: #fff !important;
+  }
+
+  .panel,
+  .poster-sheet,
+  .poster-sheet li,
+  label {
+    break-inside: avoid;
+  }
+
+  /* Keep paper colours and the amber notice when printing. */
+  .poster-sheet,
+  .panel {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Background art (snow dusting, map tiles if they fail to load) never prints. */
+  canvas[aria-hidden="true"] {
+    display: none !important;
+  }
+}
+
+@page {
+  margin: 14mm;
+}

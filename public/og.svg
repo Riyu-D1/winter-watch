@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+<rect width="1200" height="630" fill="#0f2740"/>
+<g fill="#ffffff" opacity="0.85"><circle cx="120" cy="80" r="5"/><circle cx="300" cy="50" r="4"/><circle cx="520" cy="90" r="5"/><circle cx="760" cy="60" r="4"/><circle cx="980" cy="100" r="5"/><circle cx="1100" cy="60" r="4"/><circle cx="200" cy="160" r="4"/><circle cx="880" cy="170" r="4"/></g>
+<g stroke="#ffffff" stroke-width="14" stroke-linejoin="round" fill="none">
+<path d="M120 430 L280 300 L440 430 M180 390 V540 H380 V390"/>
+<path d="M480 430 L640 300 L800 430 M540 390 V540 H740 V390"/>
+<path d="M840 430 L1000 300 L1160 430 M900 390 V540 H1100 V390"/>
+</g>
+<g fill="#f3b33d"><rect x="240" y="440" width="80" height="80" rx="8"/><rect x="600" y="440" width="80" height="80" rx="8"/><rect x="960" y="440" width="80" height="80" rx="8"/></g>
+<text x="600" y="180" text-anchor="middle" font-family="Georgia,serif" font-size="84" fill="#ffffff">Winter Watch</text>
+<text x="600" y="240" text-anchor="middle" font-family="Arial,sans-serif" font-size="34" fill="#c6d6e5">Neighbours checking in</text>
+</svg>
