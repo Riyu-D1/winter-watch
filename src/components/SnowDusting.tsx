@@ -103,11 +103,12 @@ export function SnowDusting() {
 
     function collectElements() {
       const occluder = document.querySelector<HTMLElement>("[data-snow-occluder]");
-      topGuard = occluder ? Math.max(0, occluder.getBoundingClientRect().bottom) + 3 : 0;
+      topGuard = 0; void occluder;
       elements = Array.from(document.querySelectorAll<HTMLElement>("[data-snow]"));
       const nextTargets: SnowTarget[] = [];
       for (const el of elements) {
-        const rect = el.getBoundingClientRect();
+        const r0 = el.getBoundingClientRect();
+        const rect = new DOMRect(r0.left + window.scrollX, r0.top + window.scrollY, r0.width, r0.height);
         if (rect.width < 40) continue;
         const existing = targets.find((target) => target.el === el);
         const inset = Math.min(CORNER_INSET, rect.width * 0.25);
@@ -125,13 +126,15 @@ export function SnowDusting() {
 
     function refreshRects() {
       for (const target of targets) {
-        target.rect = target.el.getBoundingClientRect();
+        const r = target.el.getBoundingClientRect();
+        target.rect = new DOMRect(r.left + window.scrollX, r.top + window.scrollY, r.width, r.height);
       }
     }
 
     function resizeCanvas() {
-      width = window.innerWidth;
-      height = window.innerHeight;
+      width = document.documentElement.clientWidth;
+      height = Math.max(document.documentElement.scrollHeight, window.innerHeight);
+      canvas.style.height = `${height}px`;
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
@@ -346,20 +349,15 @@ export function SnowDusting() {
     /* ---------- Listeners ---------- */
 
     function onPointerMove(event: PointerEvent) {
-      brush(event.clientX, event.clientY);
+      brush(event.clientX + window.scrollX, event.clientY + window.scrollY);
     }
     function onPointerDown(event: PointerEvent) {
-      brush(event.clientX, event.clientY);
+      brush(event.clientX + window.scrollX, event.clientY + window.scrollY);
     }
     function onScroll() {
-      // Draw synchronously in the scroll handler: deferring to rAF makes the
-      // fixed canvas lag a frame behind the page, so snow appears to slide
-      // off its component while scrolling.
-      if (running) return; // frame loop already refreshes rects each frame
-      const occluder = document.querySelector<HTMLElement>("[data-snow-occluder]");
-      topGuard = occluder ? Math.max(0, occluder.getBoundingClientRect().bottom) + 3 : 0;
-      refreshRects();
-      draw(performance.now());
+      // Canvas is document-sized and scrolls with the page, so snow stays
+      // glued to components with zero redraw. Only grow if page got taller.
+      if (document.documentElement.scrollHeight > height) { resizeCanvas(); collectElements(); draw(performance.now()); }
     }
     function onResize() {
       resizeCanvas();
@@ -417,5 +415,5 @@ export function SnowDusting() {
     };
   }, []);
 
-  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none fixed inset-0 z-[60] h-full w-full" />;
+  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-[60]" style={{width:"100%"}} />;
 }
