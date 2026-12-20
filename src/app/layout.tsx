@@ -10,7 +10,7 @@ const description =
   "Know who is safe, who needs help and who has not checked in during a cold snap, snowstorm or power cut. Winter Watch helps streets look out for each other.";
 
 const shareImage = {
-  url: "/og.png",
+  url: "/og.svg",
   width: 1200,
   height: 630,
   alt: "Winter Watch: a snowy street at dusk with warm lit windows, and check-in counts for safe, need help and not checked in.",
@@ -27,10 +27,9 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icon.svg", type: "image/svg+xml" },
     ],
-    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    apple: [{ url: "/icon.svg", type: "image/svg+xml" }],
   },
   openGraph: {
     type: "website",
