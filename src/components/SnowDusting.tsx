@@ -93,7 +93,7 @@ export function SnowDusting() {
     function makeParticles(count: number, seed: number, previous: SnowParticle[] = []): SnowParticle[] {
       const rnd = seededRandom(seed);
       return Array.from({ length: count }, (_, index) => {
-        const bump = 0.8 + rnd() * 2.4;
+        const bump = 2.2 + rnd() * 4.2;
         const old = previous[index];
         return old
           ? { ...old, offset: index / Math.max(count - 1, 1), bump: old.bump || bump }
@@ -151,7 +151,7 @@ export function SnowDusting() {
         const x1 = target.rect.right - target.inset;
         if (x1 - x0 < 8) continue;
 
-        const baseY = top + 1.4;
+        const baseY = top + 3;
         ctx.beginPath();
         ctx.moveTo(x0, baseY);
         ctx.lineTo(x0, top - 0.3);
@@ -159,7 +159,7 @@ export function SnowDusting() {
         for (const particle of target.particles) {
           const px = x0 + (x1 - x0) * particle.offset;
           // depth 0 leaves the edge almost clear; depth 1 gives a lump 1.7–4.1px tall.
-          const peak = top - particle.depth * (0.9 + particle.bump);
+          const peak = top - particle.depth * (1.6 + particle.bump);
           ctx.quadraticCurveTo((prevX + px) / 2, peak, px, peak);
           prevX = px;
         }
@@ -167,7 +167,7 @@ export function SnowDusting() {
         ctx.lineTo(x1, baseY);
         ctx.closePath();
 
-        const gradient = ctx.createLinearGradient(0, top - 4.5, 0, baseY);
+        const gradient = ctx.createLinearGradient(0, top - 9, 0, baseY);
         gradient.addColorStop(0, "rgba(255,255,255,0.98)");
         gradient.addColorStop(0.55, "rgba(244,249,253,0.96)");
         gradient.addColorStop(1, "rgba(204,221,238,0.95)");
@@ -175,8 +175,8 @@ export function SnowDusting() {
         ctx.fill();
 
         // A soft cool edge underneath, so the snow still reads on warm paper-white cards.
-        ctx.fillStyle = "rgba(19,41,61,0.13)";
-        ctx.fillRect(x0, baseY, x1 - x0, 1);
+        ctx.fillStyle = "rgba(19,41,61,0.22)";
+        ctx.fillRect(x0, baseY, x1 - x0, 2);
       }
 
       for (const flake of flakes) {
@@ -329,7 +329,7 @@ export function SnowDusting() {
               y: top - 1.5,
               vx: (sx - clientX) * 5 + (Math.random() - 0.5) * 36,
               vy: -24 + Math.random() * 46,
-              r: 1.1 + Math.random() * 1.3,
+              r: 2 + Math.random() * 1.8,
               born: now,
               ttl: 560 + Math.random() * 280,
             });
@@ -352,7 +352,14 @@ export function SnowDusting() {
       brush(event.clientX, event.clientY);
     }
     function onScroll() {
-      requestDraw();
+      // Draw synchronously in the scroll handler: deferring to rAF makes the
+      // fixed canvas lag a frame behind the page, so snow appears to slide
+      // off its component while scrolling.
+      if (running) return; // frame loop already refreshes rects each frame
+      const occluder = document.querySelector<HTMLElement>("[data-snow-occluder]");
+      topGuard = occluder ? Math.max(0, occluder.getBoundingClientRect().bottom) + 3 : 0;
+      refreshRects();
+      draw(performance.now());
     }
     function onResize() {
       resizeCanvas();
