@@ -149,6 +149,12 @@ function ResidentView({ mode, snapshot, refresh, refreshError, refreshing, lastU
     } catch {
       // Ignore storage failures.
     }
+    if (id) {
+      // Picker is taller than the check-in card; keep its heading clear of the sticky nav.
+      requestAnimationFrame(() => {
+        document.getElementById("check-in-card")?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
+      });
+    }
   }
 
   async function submitSafe() {
@@ -520,7 +526,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError, refreshing, lastU
                 </div>
               </section>
             ) : (
-              <section data-snow className="panel overflow-hidden" aria-labelledby="check-in-heading">
+              <section id="check-in-card" data-snow className="panel scroll-mt-28 overflow-hidden" aria-labelledby="check-in-heading">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-5 py-5 sm:px-7">
                   <div className="flex min-w-0 items-center gap-3.5">
                     <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[10px] bg-navy text-white" aria-hidden="true">

@@ -4,7 +4,7 @@ import "@fontsource-variable/fraunces";
 import "./globals.css";
 import { SnowDusting } from "@/components/SnowDusting";
 
-const siteUrl = (process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000").replace(/\/+$/, "");
+const siteUrl = (process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://winter-watch-ruddy.vercel.app").replace(/\/+$/, "");
 
 const description =
   "Know who is safe, who needs help and who has not checked in during a cold snap, snowstorm or power cut. Winter Watch helps streets look out for each other.";

@@ -210,9 +210,10 @@ function VolunteerView({ mode, snapshot, refresh, refreshError, refreshing, last
 
             {hasHomes && sorted.length > 0 ? (
               <ul className="space-y-3.5">
-                {sorted.map((household) => (
+                {sorted.map((household, index) => (
                   <VolunteerCard
                     key={household.id}
+                    routeNumber={index + 1}
                     mode={mode}
                     code={snapshot.street.joinCode}
                     household={household}
@@ -257,6 +258,7 @@ function VolunteerView({ mode, snapshot, refresh, refreshError, refreshing, last
 }
 
 interface VolunteerCardProps {
+  routeNumber: number;
   mode: DataMode;
   code: string;
   household: Household;
@@ -264,7 +266,7 @@ interface VolunteerCardProps {
   onChanged: (message: string | null) => Promise<void>;
 }
 
-function VolunteerCard({ mode, code, household, activeAlert, onChanged }: VolunteerCardProps) {
+function VolunteerCard({ routeNumber, mode, code, household, activeAlert, onChanged }: VolunteerCardProps) {
   const state = getHouseholdState(household, activeAlert);
   const meta = STATUS_META[state];
   const checkIn = household.checkIn;
@@ -369,6 +371,9 @@ function VolunteerCard({ mode, code, household, activeAlert, onChanged }: Volunt
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
+            <span className="tag bg-navy text-white" aria-label={`Visit ${routeNumber} in route order`}>
+              {routeNumber}
+            </span>
             <span className={`tag ${badgeClass}`}>
               <span aria-hidden="true">{meta.glyph}</span>
               {meta.label}

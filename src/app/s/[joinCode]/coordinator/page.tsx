@@ -121,6 +121,9 @@ export default function CoordinatorPage() {
     else forgetRememberedPin(joinCode);
     setGateNotice(null);
     setPinState({ phase: "set", pin: candidate, remembered: remember, fresh: null });
+    // Dashboard is much taller than the PIN gate; without this the browser's
+    // scroll anchoring can land the coordinator near the footer on unlock.
+    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior }));
     return null;
   }
 

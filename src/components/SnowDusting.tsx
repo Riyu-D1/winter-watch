@@ -37,12 +37,12 @@ const MAX_RIDGE = 10.2;
 const MAX_SLOPE_PER_CELL = 1.25;
 const RELAX_RATE = 0.22;
 
-const BRUSH_RADIUS = 30;
+const BRUSH_RADIUS = 44;
 const BRUSH_BAND_ABOVE = 16;
 const BRUSH_BAND_BELOW = 20;
 
-const REGROW_DELAY_MS = 3200;
-const REGROW_SPEED = 0.72; // px per second once regrowth starts
+const REGROW_DELAY_MS = 6000;
+const REGROW_SPEED = 0.35; // px per second once regrowth starts
 
 const GRAVITY = 560; // px/s² for brushed clumps
 const MAX_DISPLACED = 220;
@@ -694,6 +694,11 @@ export function SnowDusting() {
       lastPointerX = docX;
       lastPointerY = docY;
       hasPointer = true;
+      // Dragging across a ridge brushes snow; stop it also selecting card text.
+      if (event.buttons > 0) {
+        document.body.classList.add("snow-brushing");
+        window.getSelection()?.removeAllRanges();
+      }
       brush(docX, docY, velX, velY);
     }
 
@@ -708,6 +713,7 @@ export function SnowDusting() {
 
     function onPointerUp() {
       hasPointer = false;
+      document.body.classList.remove("snow-brushing");
     }
 
     function onVisibilityChange() {
