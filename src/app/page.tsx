@@ -4,10 +4,14 @@ import {
   BellRing,
   CheckCircle2,
   ClipboardCheck,
+  Eye,
   HeartHandshake,
+  Lock,
   Map,
+  PhoneCall,
+  PhoneOff,
   ShieldCheck,
-  Snowflake,
+  Smartphone,
   UserRound,
   UsersRound,
 } from "lucide-react";
@@ -64,26 +68,42 @@ const ROLES = [
   },
 ];
 
+const TRUST = [
+  {
+    title: "Neighbours see the street list",
+    body: "Anyone with the street link sees each home’s name, address label and status, plus what help is needed and any volunteer visit note. That is what lets people help.",
+    icon: Eye,
+  },
+  {
+    title: "Coordinators unlock a little more",
+    body: "With the 6-digit coordinator PIN, coordinators see private household notes and exact pin positions, and can start alerts, assign visits and reset the street.",
+    icon: Lock,
+  },
+  {
+    title: "No accounts, no phone numbers",
+    body: "Nobody signs up. Winter Watch never asks for a phone number, email address or medical history, and the join code is the only thing to share.",
+    icon: PhoneOff,
+  },
+  {
+    title: "A neighbour without a smartphone is still on the list",
+    body: "They get a pin like any other home. Someone can check in on their behalf from the street page, and a volunteer marks the visit done after knocking.",
+    icon: Smartphone,
+  },
+];
+
 export default function HomePage() {
   return (
     <>
       <AppHeader />
       <main id="main" className="flex-1">
-        <section className="relative overflow-hidden">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(155,196,230,0.38),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(255,255,255,0.9),transparent_50%)]"
-          />
-          <div className="wrap relative grid items-center gap-10 py-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-16 xl:py-20">
+        <section className="border-b border-line">
+          <div className="wrap grid items-center gap-10 py-10 lg:grid-cols-[1.04fr_0.96fr] lg:gap-14 lg:py-16 xl:py-[4.5rem]">
             <div className="rise-in">
-              <span className="inline-flex items-center gap-2 rounded-full border border-line bg-white/85 px-4 py-2 text-sm font-bold text-blue shadow-[0_4px_14px_rgba(16,42,67,0.05)]">
-                <Snowflake aria-hidden="true" className="h-4 w-4" />
-                Winter emergencies, handled by neighbours
-              </span>
-              <h1 className="mt-6 max-w-[13ch] font-display text-[2.7rem] font-semibold leading-[0.98] text-ink sm:text-[3.6rem] lg:text-[4rem] xl:text-[4.4rem]">
+              <p className="eyebrow">Winter emergencies, handled by neighbours</p>
+              <h1 className="mt-3 max-w-[13ch] font-display text-[2.75rem] font-semibold leading-[0.98] text-ink sm:text-[3.6rem] lg:text-[4rem] xl:text-[4.35rem]">
                 No one on your street has to <em className="font-medium italic text-blue">weather it alone.</em>
               </h1>
-              <p className="mt-6 max-w-xl text-[1.06rem] leading-8 text-muted sm:text-lg">
+              <p className="mt-6 max-w-xl text-[1.125rem] leading-8 text-muted sm:text-xl sm:leading-9">
                 Winter Watch helps a street through a cold snap, snowstorm or power cut: residents check in, the
                 coordinator sees who needs help, and volunteers visit.
               </p>
@@ -106,15 +126,16 @@ export default function HomePage() {
               </ul>
             </div>
 
-            <div className="rise-in-delay lg:justify-self-end">
+            <div className="rise-in lg:justify-self-end lg:w-full">
               <HeroStreetScene />
             </div>
           </div>
         </section>
 
-        <section className="wrap pt-12 lg:pt-20" aria-labelledby="how-it-works-heading">
+        <section className="wrap pt-14 lg:pt-20" aria-labelledby="how-it-works-heading">
           <div className="max-w-2xl">
-            <h2 id="how-it-works-heading" className="font-display text-3xl font-semibold leading-tight sm:text-[2.6rem]">
+            <p className="eyebrow">How it works</p>
+            <h2 id="how-it-works-heading" className="mt-2 font-display text-3xl font-semibold leading-tight sm:text-[2.6rem]">
               From alert to front door in three steps.
             </h2>
             <p className="mt-4 text-lg leading-8 text-muted">
@@ -122,110 +143,131 @@ export default function HomePage() {
             </p>
           </div>
 
-          <ol className="mt-10 grid gap-8 md:grid-cols-3 md:gap-0">
-            {STEPS.map((step, index) => {
+          <ol className="mt-9 grid gap-4 md:grid-cols-3 md:gap-5">
+            {STEPS.map((step) => {
               const Icon = step.icon;
               return (
-                <li
-                  key={step.number}
-                  className={`relative border-t-2 border-line pt-7 md:border-t-0 md:pt-0 ${
-                    index > 0 ? "md:border-l md:border-line md:pl-8" : ""
-                  } ${index < STEPS.length - 1 ? "md:pr-8" : ""}`}
-                >
+                <li key={step.number} data-snow className="panel p-6 sm:p-7">
                   <div className="flex items-center justify-between">
-                    <span className="grid h-11 w-11 place-items-center rounded-2xl bg-mist font-display text-xl font-semibold text-blue">
+                    <span className="grid h-11 w-11 place-items-center rounded-[10px] bg-navy font-display text-xl font-semibold text-white">
                       {step.number}
                     </span>
                     <Icon aria-hidden="true" className="h-6 w-6 text-blue" />
                   </div>
                   <h3 className="mt-5 font-display text-2xl font-semibold">{step.title}</h3>
-                  <p className="mt-2.5 leading-7 text-muted">{step.body}</p>
+                  <p className="mt-2.5 text-[1.02rem] leading-7 text-muted">{step.body}</p>
                 </li>
               );
             })}
           </ol>
         </section>
 
-        <section className="wrap py-16 lg:py-24" aria-labelledby="roles-heading">
-          <div className="panel overflow-hidden">
-            <div className="grid lg:grid-cols-[0.84fr_1.16fr]">
-              <div className="on-dark relative overflow-hidden bg-navy p-8 text-white sm:p-10">
-                <Snowflake
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -right-8 -top-8 h-44 w-44 text-white/[0.06]"
-                />
-                <div className="relative">
-                  <h2 id="roles-heading" className="font-display text-3xl font-semibold leading-tight sm:text-4xl">
-                    One street. Three simple views.
-                  </h2>
-                  <p className="mt-4 max-w-md text-[1.02rem] leading-8 text-white/75">
-                    Everyone sees only what they need. Residents get two clear choices, coordinators get the full
-                    picture, and volunteers get a short list of neighbours to check on.
-                  </p>
-                  <div className="mt-7 flex flex-wrap gap-3">
-                    <Link href="/s/ELM-DEMO" className="btn btn-amber">
-                      Open the demo street
-                      <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                    </Link>
-                  </div>
-                  <p className="mt-4 text-xs font-semibold leading-5 text-white/55">
-                    Filled with 12 fictional households, clearly labelled as demo data.
-                  </p>
-                </div>
-              </div>
-
-              <ul className="divide-y divide-line">
-                {ROLES.map((role) => {
-                  const Icon = role.icon;
-                  return (
-                    <li key={role.label} className="group">
-                      <Link
-                        href={role.href}
-                        className="flex h-full flex-col gap-4 p-6 transition hover:bg-frost sm:flex-row sm:items-start sm:gap-5 sm:p-7"
-                      >
-                        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-mist text-blue">
-                          <Icon aria-hidden="true" className="h-6 w-6" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="text-[0.78rem] font-extrabold tracking-[0.02em] text-blue">{role.label}</span>
-                          <span className="mt-1 block font-display text-[1.45rem] font-semibold leading-snug text-ink">
-                            {role.title}
-                          </span>
-                          <span className="mt-2 block leading-7 text-muted">{role.body}</span>
-                          <span className="text-link mt-3 inline-flex items-center gap-1.5 text-sm">
-                            {role.linkLabel}
-                            <ArrowRight
-                              aria-hidden="true"
-                              className="h-4 w-4 transition group-hover:translate-x-0.5"
-                            />
-                          </span>
-                        </span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
+        <section className="wrap py-14 lg:py-20" aria-labelledby="trust-heading">
+          <div className="max-w-2xl">
+            <p className="eyebrow">Who sees what</p>
+            <h2 id="trust-heading" className="mt-2 font-display text-3xl font-semibold leading-tight sm:text-[2.6rem]">
+              Open with neighbours. Private where it matters.
+            </h2>
+            <p className="mt-4 text-lg leading-8 text-muted">
+              Winter Watch shares just enough for a street to look after each other, and nothing more. Here is exactly
+              what is visible, and to whom.
+            </p>
           </div>
+
+          <ul className="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {TRUST.map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.title} data-snow className="panel flex flex-col p-6">
+                  <span className="grid h-11 w-11 place-items-center rounded-[10px] bg-mist text-blue" aria-hidden="true">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <h3 className="mt-4 font-display text-[1.4rem] font-semibold leading-snug">{item.title}</h3>
+                  <p className="mt-2 leading-7 text-muted">{item.body}</p>
+                </li>
+              );
+            })}
+
+            <li
+              data-snow
+              className="flex flex-col rounded-[18px] border-2 border-amber bg-amber-soft p-6"
+            >
+              <span className="grid h-11 w-11 place-items-center rounded-[10px] bg-ink text-amber" aria-hidden="true">
+                <PhoneCall className="h-5 w-5" />
+              </span>
+              <h3 className="mt-4 font-display text-[1.4rem] font-semibold leading-snug text-ink">
+                In an emergency, call 999 first
+              </h3>
+              <p className="mt-2 leading-7 text-ink">
+                Winter Watch is a coordination tool, not an emergency service. In a life-threatening emergency, call{" "}
+                <strong className="font-extrabold">999</strong>. For urgent medical help that is not life-threatening,
+                call NHS 111; for a power cut, call 105.
+              </p>
+            </li>
+          </ul>
         </section>
 
-        <section className="wrap pb-20" aria-labelledby="prepare-heading">
-          <div className="flex flex-col gap-6 rounded-[28px] border border-[#c8dcec] bg-[#e8f2fa] p-7 sm:p-9 lg:flex-row lg:items-center lg:justify-between">
+        <section className="wrap pb-14 lg:pb-20" aria-labelledby="roles-heading">
+          <div className="max-w-2xl">
+            <p className="eyebrow">Three views</p>
+            <h2 id="roles-heading" className="mt-2 font-display text-3xl font-semibold leading-tight sm:text-[2.6rem]">
+              One street. Three simple views.
+            </h2>
+            <p className="mt-4 text-lg leading-8 text-muted">
+              Residents get two clear choices, coordinators get the full picture, and volunteers get a short list of
+              neighbours to check on.
+            </p>
+          </div>
+
+          <ul className="mt-9 grid gap-4 md:grid-cols-3 md:gap-5">
+            {ROLES.map((role) => {
+              const Icon = role.icon;
+              return (
+                <li key={role.label} data-snow className="panel flex">
+                  <Link
+                    href={role.href}
+                    className="flex w-full flex-col rounded-[18px] p-6 transition-[background-color] duration-150 hover:bg-paper-soft sm:p-7"
+                  >
+                    <span className="grid h-12 w-12 place-items-center rounded-[10px] bg-mist text-blue" aria-hidden="true">
+                      <Icon className="h-6 w-6" />
+                    </span>
+                    <span className="mt-4 text-[13px] font-bold leading-5 text-blue">{role.label}</span>
+                    <span className="mt-1 font-display text-[1.5rem] font-semibold leading-snug text-ink">
+                      {role.title}
+                    </span>
+                    <span className="mt-2 flex-1 leading-7 text-muted">{role.body}</span>
+                    <span className="text-link mt-4 inline-flex min-h-12 items-center gap-1.5 self-start text-[0.95rem]">
+                      {role.linkLabel}
+                      <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-4 text-sm leading-6 text-muted">
+            All three views open on the demo street: Elm Street, 12 fictional households. The demo coordinator PIN is{" "}
+            <strong className="font-bold text-ink">123456</strong>.
+          </p>
+        </section>
+
+        <section className="wrap pb-16 lg:pb-24" aria-labelledby="prepare-heading">
+          <div data-snow className="panel flex flex-col gap-6 p-7 sm:p-9 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-start gap-4">
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white text-blue shadow-sm">
-                <ClipboardCheck aria-hidden="true" className="h-6 w-6" />
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[10px] bg-navy text-amber" aria-hidden="true">
+                <ClipboardCheck className="h-6 w-6" />
               </span>
               <div>
                 <h2 id="prepare-heading" className="font-display text-2xl font-semibold sm:text-3xl">
                   Ready for the next cold snap?
                 </h2>
-                <p className="mt-2 max-w-2xl leading-7 text-muted">
+                <p className="mt-2 max-w-2xl text-[1.02rem] leading-7 text-muted">
                   A short, practical checklist for before and during a power cut. Tick things off as you go, and
                   remember: in a life-threatening emergency, call 999.
                 </p>
               </div>
             </div>
-            <Link href="/prepare" className="btn btn-secondary shrink-0">
+            <Link href="/prepare" className="btn btn-secondary shrink-0 self-start lg:self-auto">
               Read the checklist
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </Link>

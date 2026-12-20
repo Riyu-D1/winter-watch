@@ -5,11 +5,13 @@ import L, { type LayerGroup, type Map as LeafletMap, type Marker } from "leaflet
 import "leaflet/dist/leaflet.css";
 import { DEFAULT_MAP_CENTER } from "@/lib/demo-seed";
 import { STATUS_META, getHouseholdState } from "@/lib/status";
-import type { Household } from "@/lib/types";
+import type { Alert, Household } from "@/lib/types";
 import type { HouseholdMapProps } from "./HouseholdMap";
 
-function buildIcon(household: Household, selected: boolean) {
-  const state = getHouseholdState(household);
+type AlertRef = Pick<Alert, "startedAt"> | null | undefined;
+
+function buildIcon(household: Household, selected: boolean, activeAlert?: AlertRef) {
+  const state = getHouseholdState(household, activeAlert);
   const meta = STATUS_META[state];
   const classes = [
     "ww-marker",
@@ -31,8 +33,8 @@ function buildIcon(household: Household, selected: boolean) {
   });
 }
 
-function buildPopup(household: Household): HTMLElement {
-  const state = getHouseholdState(household);
+function buildPopup(household: Household, activeAlert?: AlertRef): HTMLElement {
+  const state = getHouseholdState(household, activeAlert);
   const meta = STATUS_META[state];
   const root = document.createElement("div");
   root.className = "ww-popup";
@@ -50,7 +52,7 @@ function buildPopup(household: Household): HTMLElement {
  * Leaflet map with OpenStreetMap tiles and status pins.
  * Pins use colour, a symbol and a native title; the text legend sits below the map.
  */
-export function HouseholdMapInner({ households, selectedId, onSelect, className }: HouseholdMapProps) {
+export function HouseholdMapInner({ households, activeAlert, selectedId, onSelect, className }: HouseholdMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
   const layerRef = useRef<LayerGroup | null>(null);
@@ -112,17 +114,17 @@ export function HouseholdMapInner({ households, selectedId, onSelect, className 
     markersRef.current.clear();
 
     for (const household of households) {
-      const state = getHouseholdState(household);
+      const state = getHouseholdState(household, activeAlert);
       const meta = STATUS_META[state];
       const marker = L.marker([household.lat, household.lng], {
-        icon: buildIcon(household, household.id === selectedId),
+        icon: buildIcon(household, household.id === selectedId, activeAlert),
         title: `${household.displayName} — ${meta.label}${household.priority ? " (priority)" : ""}`,
         alt: `${household.displayName}, ${meta.label}${household.priority ? ", priority household" : ""}`,
         keyboard: true,
         riseOnHover: true,
       });
 
-      marker.bindPopup(buildPopup(household), { closeButton: false, offset: [0, -2], minWidth: 150 });
+      marker.bindPopup(buildPopup(household, activeAlert), { closeButton: false, offset: [0, -2], minWidth: 150 });
       marker.on("click", () => onSelectRef.current?.(household.id));
       marker.addTo(layer);
       markersRef.current.set(household.id, marker);
@@ -146,7 +148,7 @@ export function HouseholdMapInner({ households, selectedId, onSelect, className 
         );
       }
     }
-  }, [households, selectedId]);
+  }, [households, selectedId, activeAlert]);
 
   // When a home is chosen from the list, bring its pin into view and open its label.
   useEffect(() => {
@@ -163,6 +165,10 @@ export function HouseholdMapInner({ households, selectedId, onSelect, className 
   }, [selectedId, households]);
 
   return (
-    <div ref={containerRef} className={className ?? "h-[360px] w-full sm:h-[420px]"} aria-label="Street map with a pin for each household" />
+    <div
+      ref={containerRef}
+      className={`isolate ${className ?? "h-[360px] w-full sm:h-[420px]"}`}
+      aria-label="Street map with a pin for each household"
+    />
   );
 }

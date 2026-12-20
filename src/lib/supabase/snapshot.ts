@@ -1,4 +1,6 @@
 import { DEMO_CENTER, buildSnapshot } from "@/lib/demo-seed";
+import { parseCoordinatorPinHeader, verifyHashedPin } from "@/lib/pin";
+import { applySnapshotPrivacy } from "@/lib/snapshot-privacy";
 import { ALERT_KINDS, CHECK_IN_STATUSES, NEEDS, VISIT_STATUSES } from "@/lib/types";
 import type {
   Alert,
@@ -22,6 +24,7 @@ interface StreetRow {
   area: string;
   is_demo: boolean;
   created_at: string;
+  coordinator_pin_hash: string | null;
 }
 
 interface HouseholdRow {
@@ -104,14 +107,22 @@ function toVisit(row: VisitRow): Visit | null {
   };
 }
 
-export async function loadStreetSnapshot(joinCode: string): Promise<StreetSnapshot | null> {
+/**
+ * Load a street snapshot.
+ *
+ * When a coordinator PIN is supplied and matches, the snapshot is unlocked:
+ * it includes coordinator notes and full-precision coordinates. Otherwise the
+ * snapshot is the public view (notes omitted, coordinates rounded to 3dp).
+ * The PIN hash itself is never included in the snapshot.
+ */
+export async function loadStreetSnapshot(joinCode: string, coordinatorPin?: string | null): Promise<StreetSnapshot | null> {
   const code = normaliseJoinCode(joinCode);
   if (!code) return null;
 
   const supabase = getSupabaseAdmin();
   const { data: streetData, error: streetError } = await supabase
     .from("streets")
-    .select("id, name, join_code, area, is_demo, created_at")
+    .select("id, name, join_code, area, is_demo, created_at, coordinator_pin_hash")
     .eq("join_code", code)
     .maybeSingle();
 
@@ -121,7 +132,19 @@ export async function loadStreetSnapshot(joinCode: string): Promise<StreetSnapsh
   }
   if (!streetData) return null;
 
-  const street = toStreet(streetData as StreetRow);
+  const streetRow = streetData as StreetRow;
+  const pin = parseCoordinatorPinHeader(coordinatorPin);
+  let unlocked = false;
+  if (pin && streetRow.coordinator_pin_hash) {
+    try {
+      unlocked = await verifyHashedPin(pin, streetRow.coordinator_pin_hash);
+    } catch (error) {
+      console.error("PIN check failed", error);
+      unlocked = false;
+    }
+  }
+  const locked = !streetRow.coordinator_pin_hash;
+  const street = toStreet(streetRow);
   const householdQuery = supabase
     .from("households")
     .select("id, street_id, display_name, address_label, lat, lng, priority, notes, created_at")
@@ -200,5 +223,10 @@ export async function loadStreetSnapshot(joinCode: string): Promise<StreetSnapsh
   const checkIns = checkInRows.map(toCheckIn).filter((item): item is CheckIn => item !== null);
   const visits = visitRows.map(toVisit).filter((item): item is Visit => item !== null);
 
-  return buildSnapshot(street, households, checkIns, alerts, visits);
+  const snapshot: StreetSnapshot = {
+    ...buildSnapshot(street, households, checkIns, alerts, visits),
+    locked,
+    unlocked,
+  };
+  return applySnapshotPrivacy(snapshot, unlocked);
 }

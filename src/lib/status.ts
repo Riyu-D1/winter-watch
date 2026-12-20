@@ -1,4 +1,4 @@
-import type { AlertKind, CheckIn, Household, HouseholdState, Need, Visit } from "./types";
+import type { Alert, AlertKind, CheckIn, Household, HouseholdState, Need, Visit, VisitStatus } from "./types";
 
 export interface StatusMeta {
   label: string;
@@ -64,9 +64,36 @@ export const ALERT_META: Record<AlertKind, { label: string; message: string }> =
   },
 };
 
-/** Derive a household's state from its latest check-in. */
-export function getHouseholdState(household: Pick<Household, "checkIn">): HouseholdState {
-  return household.checkIn ? household.checkIn.status : "not_checked_in";
+type ActiveAlertRef = Pick<Alert, "startedAt"> | null | undefined;
+
+function answeredBeforeAlert(checkIn: Pick<CheckIn, "createdAt">, activeAlert: ActiveAlertRef): boolean {
+  if (!activeAlert) return false;
+  const started = Date.parse(activeAlert.startedAt);
+  if (Number.isNaN(started)) return false;
+  const answered = Date.parse(checkIn.createdAt);
+  // A check-in from before the alert started does not count for the alert.
+  // On an exact same-millisecond tie the check-in is treated as made for the alert.
+  return Number.isNaN(answered) || answered < started;
+}
+
+/**
+ * Derive a household's state from its latest check-in.
+ *
+ * Check-ins are scoped to the current alert: while an alert is active, a
+ * "safe" check-in made before it started counts as not checked in, so the
+ * street knows to check again. A request for help always persists.
+ */
+export function getHouseholdState(household: Pick<Household, "checkIn">, activeAlert?: ActiveAlertRef): HouseholdState {
+  const checkIn = household.checkIn;
+  if (!checkIn) return "not_checked_in";
+  if (checkIn.status === "needs_help") return "needs_help";
+  if (answeredBeforeAlert(checkIn, activeAlert)) return "not_checked_in";
+  return "safe";
+}
+
+/** True when the household said it was safe, but only before the current alert began. */
+export function isSafeCheckInBeforeAlert(household: Pick<Household, "checkIn">, activeAlert?: ActiveAlertRef): boolean {
+  return Boolean(household.checkIn && household.checkIn.status === "safe" && answeredBeforeAlert(household.checkIn, activeAlert));
 }
 
 /**
@@ -98,10 +125,10 @@ export interface StreetCounts {
   total: number;
 }
 
-export function countStatuses(households: Pick<Household, "checkIn">[]): StreetCounts {
+export function countStatuses(households: Pick<Household, "checkIn">[], activeAlert?: ActiveAlertRef): StreetCounts {
   const counts: StreetCounts = { safe: 0, needsHelp: 0, notCheckedIn: 0, total: households.length };
   for (const household of households) {
-    const state = getHouseholdState(household);
+    const state = getHouseholdState(household, activeAlert);
     if (state === "safe") counts.safe += 1;
     else if (state === "needs_help") counts.needsHelp += 1;
     else counts.notCheckedIn += 1;
@@ -116,9 +143,9 @@ function timeValue(iso: string | undefined): number {
 }
 
 /** Most urgent first: needs help, then priority not checked in, then everyone else not checked in. */
-export function compareCoordinatorHouseholds(a: Household, b: Household): number {
-  const stateA = getHouseholdState(a);
-  const stateB = getHouseholdState(b);
+export function compareCoordinatorHouseholds(a: Household, b: Household, activeAlert?: ActiveAlertRef): number {
+  const stateA = getHouseholdState(a, activeAlert);
+  const stateB = getHouseholdState(b, activeAlert);
   const rank = (h: Household, state: HouseholdState) => {
     if (state === "needs_help") return 0;
     if (state === "not_checked_in" && h.priority) return 1;
@@ -142,17 +169,17 @@ export function compareCoordinatorHouseholds(a: Household, b: Household): number
   return a.displayName.localeCompare(b.displayName, "en", { sensitivity: "base" });
 }
 
-export function sortHouseholdsForCoordinator(households: Household[]): Household[] {
-  return [...households].sort(compareCoordinatorHouseholds);
+export function sortHouseholdsForCoordinator(households: Household[], activeAlert?: ActiveAlertRef): Household[] {
+  return [...households].sort((a, b) => compareCoordinatorHouseholds(a, b, activeAlert));
 }
 
-export function needsVisit(household: Pick<Household, "checkIn">): boolean {
-  const state = getHouseholdState(household);
+export function needsVisit(household: Pick<Household, "checkIn">, activeAlert?: ActiveAlertRef): boolean {
+  const state = getHouseholdState(household, activeAlert);
   return state === "needs_help" || state === "not_checked_in";
 }
 
-function volunteerGroup(household: Household): number {
-  const state = getHouseholdState(household);
+function volunteerGroup(household: Household, activeAlert?: ActiveAlertRef): number {
+  const state = getHouseholdState(household, activeAlert);
   const visited = household.visit?.status === "visited";
 
   if (state === "needs_help") {
@@ -174,18 +201,18 @@ function volunteerGroup(household: Household): number {
  * Unassigned visits come before assigned ones, and newer help requests come
  * first within the same group. Safe households with no visit are excluded.
  */
-export function sortHouseholdsForVolunteer(households: Household[]): Household[] {
+export function sortHouseholdsForVolunteer(households: Household[], activeAlert?: ActiveAlertRef): Household[] {
   return households
-    .filter((household) => needsVisit(household) || household.visit?.status === "assigned")
+    .filter((household) => needsVisit(household, activeAlert) || household.visit?.status === "assigned")
     .sort((a, b) => {
-      const groupDiff = volunteerGroup(a) - volunteerGroup(b);
+      const groupDiff = volunteerGroup(a, activeAlert) - volunteerGroup(b, activeAlert);
       if (groupDiff !== 0) return groupDiff;
 
       const aAssigned = a.visit?.status === "assigned";
       const bAssigned = b.visit?.status === "assigned";
       if (aAssigned !== bAssigned) return aAssigned ? 1 : -1;
 
-      const group = volunteerGroup(a);
+      const group = volunteerGroup(a, activeAlert);
       if (group <= 2) {
         const checkInDiff = timeValue(b.checkIn?.createdAt) - timeValue(a.checkIn?.createdAt);
         if (checkInDiff !== 0) return checkInDiff;
@@ -205,4 +232,64 @@ export function getActiveAlert<T extends { endedAt: string | null; startedAt: st
 
 export function formatAlertTitle(kind: AlertKind, streetName: string): string {
   return `${ALERT_META[kind].message} for ${streetName}`;
+}
+
+export interface VisitRequest {
+  volunteerName: string;
+  status: VisitStatus;
+  /** True only when the caller has proven coordinator rights (valid PIN). */
+  assignedByCoordinator?: boolean;
+}
+
+export interface VisitConflict {
+  kind: "taken" | "already_visited";
+  /** The volunteer who currently holds the visit. */
+  heldBy: string;
+  heldStatus: VisitStatus;
+}
+
+function sameVolunteer(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Work out whether a visit request clashes with the active visit on a home.
+ *
+ * - Nobody can take a visit that is already assigned to someone else; the
+ *   caller gets a conflict naming who has it. The coordinator can reassign.
+ * - A visit that has already been marked visited cannot be taken again.
+ * - The volunteer who holds a visit may complete it (or overwrite their name).
+ */
+export function getVisitConflict(
+  request: VisitRequest,
+  existing: Pick<Visit, "status" | "volunteerName"> | null | undefined,
+): VisitConflict | null {
+  if (!existing) return null;
+  const mine = sameVolunteer(existing.volunteerName, request.volunteerName);
+  const coordinator = Boolean(request.assignedByCoordinator);
+
+  if (request.status === "assigned") {
+    if (existing.status === "visited") {
+      return { kind: "already_visited", heldBy: existing.volunteerName, heldStatus: "visited" };
+    }
+    if (!mine && !coordinator) {
+      return { kind: "taken", heldBy: existing.volunteerName, heldStatus: "assigned" };
+    }
+    return null;
+  }
+
+  // A volunteer marking a visit as done must be the person who holds it.
+  if (mine || coordinator) return null;
+  return { kind: "taken", heldBy: existing.volunteerName, heldStatus: existing.status };
+}
+
+/** Friendly explanation for a visit conflict, naming who has the visit. */
+export function formatVisitConflict(conflict: VisitConflict, householdName: string): string {
+  if (conflict.kind === "already_visited") {
+    return "This visit has already been marked as visited.";
+  }
+  if (conflict.heldStatus === "assigned") {
+    return `${conflict.heldBy} is already visiting ${householdName}. Ask the coordinator to reassign it if you can help.`;
+  }
+  return `${householdName} was already visited by ${conflict.heldBy}. Refresh to see the latest update.`;
 }

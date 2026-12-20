@@ -22,6 +22,8 @@ export interface Street {
   area: string;
   isDemo: boolean;
   createdAt: string;
+  /** Salted hash of the coordinator PIN in shared mode, or null when no PIN is set. Never sent in snapshots. */
+  coordinatorPin?: string | null;
 }
 
 export interface CheckIn {
@@ -70,6 +72,10 @@ export interface StreetSnapshot {
   households: Household[];
   alerts: Alert[];
   activeAlert: Alert | null;
+  /** True when the street has no coordinator PIN and coordinator changes are refused. */
+  locked: boolean;
+  /** True only when the snapshot was loaded with a valid coordinator PIN. */
+  unlocked: boolean;
 }
 
 export interface CreateStreetInput {
@@ -80,6 +86,8 @@ export interface CreateStreetInput {
 export interface CreateStreetResult {
   streetId: string;
   joinCode: string;
+  /** Shown once when the street is created. It is never returned again. */
+  coordinatorPin: string;
 }
 
 export interface AddHouseholdInput {

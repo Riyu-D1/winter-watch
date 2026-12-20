@@ -1,14 +1,17 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, ApiError, readJsonBody, requireStreetId } from "@/lib/api";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { broadcastStreetRefresh, getSupabaseAdmin } from "@/lib/supabase/server";
 import { findStreetForApi, householdBelongsToStreet } from "@/lib/supabase/street-lookup";
 import { parseCheckInInput } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
+/** Residents check in without an account or PIN. */
 export async function POST(request: Request, context: { params: Promise<{ joinCode: string }> }) {
   try {
     const { joinCode } = await context.params;
+    enforceRateLimit(request, "join", joinCode);
     const input = parseCheckInInput(await readJsonBody(request));
     const supabase = getSupabaseAdmin();
     const street = await findStreetForApi(supabase, joinCode);

@@ -12,16 +12,20 @@ import {
   Home,
   LoaderCircle,
   Plus,
+  Search,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { AlertBanner } from "@/components/AlertBanner";
 import { AppHeader } from "@/components/AppHeader";
 import { DemoBanner } from "@/components/DemoBanner";
+import { LiveUpdated } from "@/components/LiveUpdated";
 import { SiteFooter } from "@/components/SiteFooter";
 import { StreetStateView } from "@/components/StreetStateView";
 import { addHousehold, submitCheckIn } from "@/lib/adapter";
 import { getErrorMessage } from "@/lib/client";
-import { NEED_LABELS, STATUS_META, getHouseholdState } from "@/lib/status";
+import { HOME_SEARCH_THRESHOLD, filterHomes } from "@/lib/household-filter";
+import { NEED_LABELS, STATUS_META, getHouseholdState, isSafeCheckInBeforeAlert } from "@/lib/status";
 import type { DataMode, Household, Need, StreetSnapshot } from "@/lib/types";
 import { useStreetData } from "@/lib/useStreetData";
 import { NEEDS } from "@/lib/types";
@@ -43,7 +47,8 @@ function sortHomesForPicker(homes: Household[]): Household[] {
 export default function ResidentPage() {
   const params = useParams<{ joinCode: string }>();
   const joinCode = decodeURIComponent(String(params.joinCode ?? ""));
-  const { mode, snapshot, status, error, refreshError, refresh } = useStreetData(joinCode);
+  const { mode, snapshot, status, error, refreshError, refresh, refreshing, lastUpdatedAt } =
+    useStreetData(joinCode);
 
   return (
     <>
@@ -61,6 +66,8 @@ export default function ResidentPage() {
           snapshot={snapshot}
           refresh={refresh}
           refreshError={refreshError}
+          refreshing={refreshing}
+          lastUpdatedAt={lastUpdatedAt}
         />
       ) : null}
       <SiteFooter minimal />
@@ -73,12 +80,15 @@ interface ResidentViewProps {
   snapshot: StreetSnapshot;
   refresh: () => Promise<void>;
   refreshError: string | null;
+  refreshing: boolean;
+  lastUpdatedAt: number | null;
 }
 
-function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewProps) {
+function ResidentView({ mode, snapshot, refresh, refreshError, refreshing, lastUpdatedAt }: ResidentViewProps) {
   const code = snapshot.street.joinCode;
   const storageKey = `winter-watch:resident:${code}`;
   const [selectedId, setSelectedId] = useState("");
+  const [query, setQuery] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
   const [needs, setNeeds] = useState<Need[]>([]);
   const [message, setMessage] = useState("");
@@ -97,8 +107,14 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
   const [addError, setAddError] = useState<string | null>(null);
 
   const homes = useMemo(() => sortHomesForPicker(snapshot.households), [snapshot.households]);
+  const showSearch = homes.length > HOME_SEARCH_THRESHOLD;
+  const visibleHomes = useMemo(() => (showSearch ? filterHomes(homes, query) : homes), [homes, query, showSearch]);
   const selected = snapshot.households.find((household) => household.id === selectedId) ?? null;
   const current = selected?.checkIn ?? null;
+  const activeAlert = snapshot.activeAlert;
+  // While an alert is active, a "safe" check-in from before it started does not count.
+  const currentState = selected ? getHouseholdState(selected, activeAlert) : "not_checked_in";
+  const answeredBeforeAlert = selected ? isSafeCheckInBeforeAlert(selected, activeAlert) : false;
 
   // Remember this device's chosen home so a resident does not re-pick on every visit.
   useEffect(() => {
@@ -252,6 +268,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
       setAddAddress("");
       setCoords(null);
       setLocationMsg(null);
+      setQuery("");
     } catch (caught) {
       setAddError(getErrorMessage(caught, "We couldn't add your home. Please try again."));
     } finally {
@@ -260,25 +277,27 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
   }
 
   return (
-    <main id="main" className="flex-1 py-7 lg:py-10">
+    <main id="main" className="flex-1 py-6 lg:py-9">
       <div className="wrap">
-        <AlertBanner alert={snapshot.activeAlert} streetName={snapshot.street.name} showWhenInactive />
+        <AlertBanner alert={activeAlert} streetName={snapshot.street.name} showWhenInactive />
 
-        <div className="mt-7">
+        <div className="mt-6">
           <p className="eyebrow">Resident check-in</p>
-          <h1 className="mt-1.5 font-display text-[2.2rem] font-semibold leading-[1.05] sm:text-[2.8rem]">
+          <h1 className="mt-1.5 font-display text-[2.1rem] font-semibold leading-[1.05] sm:text-[2.6rem]">
             How is everyone on {snapshot.street.name}?
           </h1>
-          <p className="mt-3 max-w-2xl text-[1.04rem] leading-8 text-muted">
+          <p className="mt-3 max-w-2xl text-[1.06rem] leading-8 text-muted">
             Choose your home, then tell your street how you are. There is no account and no password, and you can
             change your answer at any time.
           </p>
         </div>
 
+        <LiveUpdated lastUpdatedAt={lastUpdatedAt} refreshing={refreshing} onRefresh={refresh} />
+
         {refreshError ? (
           <div
             role="alert"
-            className="mt-5 flex flex-col gap-3 rounded-2xl border border-help/25 bg-help-soft px-4 py-3.5 text-sm font-bold text-help sm:flex-row sm:items-center sm:justify-between"
+            className="mt-4 flex flex-col gap-3 rounded-[14px] border border-help/30 bg-help-soft px-4 py-3.5 text-sm font-bold text-help sm:flex-row sm:items-center sm:justify-between"
           >
             <span>Live update problem: {refreshError}</span>
             <button type="button" onClick={() => void refresh()} className="btn btn-secondary btn-sm self-start sm:self-auto">
@@ -287,52 +306,97 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
           </div>
         ) : null}
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-[1.08fr_0.92fr] lg:items-start">
+        <div className="mt-5 grid gap-5 lg:grid-cols-[1.08fr_0.92fr] lg:items-start lg:gap-6">
           <div>
             {!selected ? (
               <section className="panel p-5 sm:p-7" aria-labelledby="choose-home-heading">
                 <div className="flex items-start gap-3.5">
-                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-mist text-blue" aria-hidden="true">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[10px] bg-mist text-blue" aria-hidden="true">
                     <Home className="h-6 w-6" />
                   </span>
                   <div>
-                    <p className="text-sm font-extrabold text-blue">Step 1 of 2</p>
+                    <p className="text-sm font-bold text-blue">Step 1 of 2</p>
                     <h2 id="choose-home-heading" className="mt-0.5 font-display text-[1.75rem] font-semibold leading-tight">
                       Which home are you checking in for?
                     </h2>
-                    <p className="mt-2 leading-7 text-muted">
+                    <p className="mt-2 text-[1.02rem] leading-8 text-muted">
                       Pick your address from the street list. If it is not there, add it in a few seconds.
                     </p>
                   </div>
                 </div>
 
-                {homes.length > 0 ? (
-                  <ul className="mt-6 grid gap-3 sm:grid-cols-2">
-                    {homes.map((home) => (
+                {showSearch ? (
+                  <div className="mt-5">
+                    <label htmlFor="home-search" className="block text-base font-bold text-ink">
+                      Find your home
+                    </label>
+                    <div className="relative mt-2">
+                      <Search
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted"
+                      />
+                      <input
+                        id="home-search"
+                        type="search"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="Type a house number or name, e.g. 28"
+                        autoComplete="off"
+                        enterKeyHint="search"
+                        className="field pl-11 pr-12 text-lg"
+                        aria-describedby="home-search-count"
+                      />
+                      {query ? (
+                        <button
+                          type="button"
+                          onClick={() => setQuery("")}
+                          aria-label="Clear search"
+                          className="absolute right-1 top-1/2 grid h-12 w-12 -translate-y-1/2 place-items-center rounded-[10px] text-muted hover:bg-frost hover:text-ink"
+                        >
+                          <X aria-hidden="true" className="h-5 w-5" />
+                        </button>
+                      ) : null}
+                    </div>
+                    <p id="home-search-count" role="status" aria-live="polite" className="mt-2 text-sm font-semibold text-muted">
+                      {query.trim()
+                        ? `Showing ${visibleHomes.length} of ${homes.length} homes`
+                        : `${homes.length} homes on this street`}
+                    </p>
+                  </div>
+                ) : null}
+
+                {visibleHomes.length > 0 ? (
+                  <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+                    {visibleHomes.map((home) => (
                       <li key={home.id}>
                         <button
                           type="button"
                           onClick={() => chooseHome(home.id)}
-                          className="group flex min-h-[76px] w-full items-center gap-3.5 rounded-2xl border-2 border-line bg-white px-4 py-3 text-left transition hover:border-blue hover:bg-frost"
+                          className="group flex min-h-[76px] w-full items-center gap-3.5 rounded-[14px] border-2 border-line bg-white px-4 py-3 text-left transition-[border-color,background-color] duration-150 hover:border-blue hover:bg-frost"
                         >
-                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-mist text-blue">
+                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-mist text-blue">
                             <Home aria-hidden="true" className="h-5 w-5" />
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-lg font-extrabold leading-tight text-ink">{home.addressLabel}</span>
+                            <span className="block text-lg font-bold leading-tight text-ink">{home.addressLabel}</span>
                             <span className="mt-0.5 block truncate text-sm font-semibold text-muted">{home.displayName}</span>
                           </span>
-                          <ChevronRight
-                            aria-hidden="true"
-                            className="h-5 w-5 shrink-0 text-muted transition group-hover:translate-x-0.5 group-hover:text-blue"
-                          />
+                          <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-muted group-hover:text-blue" />
                         </button>
                       </li>
                     ))}
                   </ul>
+                ) : homes.length > 0 ? (
+                  <div className="mt-5 rounded-[14px] border border-dashed border-line-strong bg-frost p-6 text-center">
+                    <p className="text-lg font-bold text-ink">No homes match “{query.trim()}”</p>
+                    <p className="mt-1 text-muted">Check the spelling, or add your home below if it isn&apos;t listed yet.</p>
+                    <button type="button" onClick={() => setQuery("")} className="btn btn-secondary btn-sm mt-4">
+                      Clear search
+                    </button>
+                  </div>
                 ) : (
-                  <div className="mt-6 rounded-2xl border border-dashed border-line bg-frost p-6 text-center">
-                    <p className="font-extrabold text-ink">No homes have been added to this street yet.</p>
+                  <div className="mt-5 rounded-[14px] border border-dashed border-line-strong bg-frost p-6 text-center">
+                    <p className="font-bold text-ink">No homes have been added to this street yet.</p>
                     <p className="mt-1 text-muted">Add yours below to be the first.</p>
                   </div>
                 )}
@@ -356,7 +420,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                     <form
                       id="add-home-form"
                       onSubmit={submitAddHome}
-                      className="rise-in rounded-2xl border border-line bg-frost p-4 sm:p-5"
+                      className="rounded-[14px] border border-line bg-frost p-4 sm:p-5"
                       aria-label="Add your home"
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -381,7 +445,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
 
                       <div className="mt-4 grid gap-4 sm:grid-cols-2">
                         <div>
-                          <label htmlFor="add-home-name" className="block text-sm font-extrabold text-ink">
+                          <label htmlFor="add-home-name" className="block text-base font-bold text-ink">
                             Home name
                           </label>
                           <input
@@ -392,11 +456,11 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                             autoComplete="off"
                             maxLength={60}
                             required
-                            className="field mt-2"
+                            className="field mt-2 text-lg"
                           />
                         </div>
                         <div>
-                          <label htmlFor="add-address" className="block text-sm font-extrabold text-ink">
+                          <label htmlFor="add-address" className="block text-base font-bold text-ink">
                             Address on the street <span className="font-semibold text-muted">(optional)</span>
                           </label>
                           <input
@@ -406,7 +470,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                             placeholder="e.g. 28 Elm Street"
                             autoComplete="street-address"
                             maxLength={80}
-                            className="field mt-2"
+                            className="field mt-2 text-lg"
                           />
                         </div>
                       </div>
@@ -438,7 +502,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                       </div>
 
                       {addError ? (
-                        <p role="alert" className="mt-3 rounded-xl bg-help-soft px-3.5 py-2.5 text-sm font-bold text-help">
+                        <p role="alert" className="mt-3 rounded-[10px] bg-help-soft px-3.5 py-2.5 text-sm font-bold text-help">
                           {addError}
                         </p>
                       ) : null}
@@ -456,14 +520,14 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                 </div>
               </section>
             ) : (
-              <section className="panel overflow-hidden" aria-labelledby="check-in-heading">
+              <section data-snow className="panel overflow-hidden" aria-labelledby="check-in-heading">
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-5 py-5 sm:px-7">
                   <div className="flex min-w-0 items-center gap-3.5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-navy text-white" aria-hidden="true">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-[10px] bg-navy text-white" aria-hidden="true">
                       <Home className="h-6 w-6" />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-sm font-extrabold text-blue">Checking in for</p>
+                      <p className="text-sm font-bold text-blue">Checking in for</p>
                       <h2 id="check-in-heading" className="truncate font-display text-[1.7rem] font-semibold leading-tight">
                         {selected.addressLabel}
                       </h2>
@@ -481,10 +545,10 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                     <div
                       role="status"
                       aria-live="polite"
-                      className={`mb-5 flex items-start gap-3 rounded-2xl border-2 p-4 ${
+                      className={`mb-5 flex items-start gap-3 rounded-[14px] border-2 p-4 ${
                         notice.tone === "safe"
-                          ? "border-safe/30 bg-safe-soft text-safe"
-                          : "border-help/25 bg-help-soft text-help"
+                          ? "border-safe/40 bg-safe-soft text-safe"
+                          : "border-help/35 bg-help-soft text-help"
                       }`}
                     >
                       <span
@@ -495,27 +559,30 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                       >
                         {notice.tone === "safe" ? <Check className="h-5 w-5" /> : <HandHeart className="h-5 w-5" />}
                       </span>
-                      <p className="pt-1 text-[1.02rem] font-extrabold leading-7">{notice.text}</p>
+                      <p className="pt-1 text-[1.05rem] font-bold leading-7">{notice.text}</p>
                     </div>
                   ) : null}
 
                   {actionError ? (
-                    <p role="alert" className="mb-5 rounded-2xl bg-help-soft px-4 py-3 text-sm font-bold text-help">
+                    <p role="alert" className="mb-5 rounded-[14px] bg-help-soft px-4 py-3 text-sm font-bold text-help">
                       {actionError}
                     </p>
                   ) : null}
 
                   <h3 className="font-display text-2xl font-semibold">How are you doing right now?</h3>
-                  <p className="mt-1.5 leading-7 text-muted">Choose one. You can change it later if things change.</p>
+                  <p className="mt-1.5 text-[1.05rem] leading-8 text-muted">
+                    Choose one. You can change it later if things change.
+                  </p>
 
                   <div className="mt-5 grid gap-3.5 sm:grid-cols-2">
                     <button
                       type="button"
+                      data-snow
                       onClick={() => void submitSafe()}
                       disabled={pending !== null || addPending}
-                      aria-pressed={current?.status === "safe"}
-                      className={`flex min-h-[96px] w-full items-center gap-4 rounded-[22px] border-2 bg-safe px-5 py-4 text-left text-white shadow-[0_12px_28px_rgba(23,107,77,0.24)] transition hover:-translate-y-0.5 hover:bg-[#125a40] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 ${
-                        current?.status === "safe" ? "border-white ring-4 ring-safe/30 ring-offset-2 ring-offset-white" : "border-safe"
+                      aria-pressed={currentState === "safe"}
+                      className={`flex min-h-[104px] w-full items-center gap-4 rounded-[18px] border-2 bg-safe px-5 py-4 text-left text-white transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[#125a40] disabled:cursor-not-allowed disabled:opacity-60 ${
+                        currentState === "safe" ? "border-white ring-4 ring-safe/35 ring-offset-2 ring-offset-white" : "border-safe"
                       }`}
                     >
                       <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/15" aria-hidden="true">
@@ -529,22 +596,23 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                         <span className="block font-display text-[1.7rem] font-semibold leading-tight">
                           {pending === "safe" ? "Sending…" : "I’m safe"}
                         </span>
-                        <span className="mt-0.5 block text-sm font-semibold leading-5 text-white/85">
+                        <span className="mt-0.5 block text-base font-semibold leading-6 text-white">
                           I&apos;m okay and don&apos;t need anything right now
                         </span>
                       </span>
-                      {current?.status === "safe" ? <CheckCircle2 aria-hidden="true" className="h-6 w-6 shrink-0" /> : null}
+                      {currentState === "safe" ? <CheckCircle2 aria-hidden="true" className="h-6 w-6 shrink-0" /> : null}
                     </button>
 
                     <button
                       type="button"
+                      data-snow
                       onClick={openHelpForm}
                       disabled={pending !== null || addPending}
-                      aria-pressed={current?.status === "needs_help"}
+                      aria-pressed={currentState === "needs_help"}
                       aria-expanded={helpOpen}
                       aria-controls="help-form"
-                      className={`flex min-h-[96px] w-full items-center gap-4 rounded-[22px] border-2 bg-help px-5 py-4 text-left text-white shadow-[0_12px_28px_rgba(180,35,24,0.22)] transition hover:-translate-y-0.5 hover:bg-[#981d13] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 ${
-                        current?.status === "needs_help" ? "border-white ring-4 ring-help/30 ring-offset-2 ring-offset-white" : "border-help"
+                      className={`flex min-h-[104px] w-full items-center gap-4 rounded-[18px] border-2 bg-help px-5 py-4 text-left text-white transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[#981d13] disabled:cursor-not-allowed disabled:opacity-60 ${
+                        currentState === "needs_help" ? "border-white ring-4 ring-help/35 ring-offset-2 ring-offset-white" : "border-help"
                       }`}
                     >
                       <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/15" aria-hidden="true">
@@ -552,23 +620,44 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block font-display text-[1.7rem] font-semibold leading-tight">I need help</span>
-                        <span className="mt-0.5 block text-sm font-semibold leading-5 text-white/85">
+                        <span className="mt-0.5 block text-base font-semibold leading-6 text-white">
                           Ask a neighbour for a hand with something
                         </span>
                       </span>
-                      {current?.status === "needs_help" ? <CheckCircle2 aria-hidden="true" className="h-6 w-6 shrink-0" /> : null}
+                      {currentState === "needs_help" ? <CheckCircle2 aria-hidden="true" className="h-6 w-6 shrink-0" /> : null}
                     </button>
                   </div>
 
-                  <p className="mt-3 text-sm font-semibold leading-6 text-muted">
+                  <p className="mt-3 text-base font-semibold leading-7 text-muted">
                     Your coordinator and volunteers on this street can see your answer. In a life-threatening
-                    emergency, call 999.
+                    emergency, call <strong className="font-bold text-ink">999</strong>.
                   </p>
 
-                  {current ? (
+                  {answeredBeforeAlert && current?.status === "safe" ? (
+                    <div className="mt-5 rounded-[14px] border-2 border-amber bg-amber-soft p-4">
+                      <div className="flex items-start gap-3">
+                        <span
+                          aria-hidden="true"
+                          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white font-extrabold text-amber-deep ring-1 ring-amber"
+                        >
+                          ?
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-bold leading-6 text-ink">
+                            You checked in safe at {formatTime(current?.createdAt ?? "")}, before this alert started.
+                          </p>
+                          <p className="mt-1 text-base leading-7 text-ink">
+                            Your street needs to know how you are during this alert. Choose{" "}
+                            <strong className="font-bold">I&apos;m safe</strong> or <strong className="font-bold">I need help</strong> above to
+                            check in again.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : current ? (
                     <div
-                      className={`mt-5 rounded-2xl border p-4 ${
-                        current.status === "safe" ? "border-safe/25 bg-safe-soft" : "border-help/25 bg-help-soft"
+                      className={`mt-5 rounded-[14px] border p-4 ${
+                        currentState === "safe" ? "border-safe/30 bg-safe-soft" : "border-help/30 bg-help-soft"
                       }`}
                     >
                       <div className="flex items-start gap-3">
@@ -581,7 +670,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                           {current.status === "safe" ? <Check className="h-5 w-5" /> : <HandHeart className="h-5 w-5" />}
                         </span>
                         <div className="min-w-0">
-                          <p className="font-extrabold text-ink">
+                          <p className="font-bold text-ink">
                             Your last answer: {current.status === "safe" ? "I’m safe" : "I need help"}
                           </p>
                           <p className="mt-0.5 text-sm font-semibold text-muted">
@@ -591,13 +680,13 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                             <>
                               <div className="mt-2.5 flex flex-wrap gap-1.5">
                                 {current.needs.map((need) => (
-                                  <span key={need} className="tag bg-white text-help ring-1 ring-help/15">
+                                  <span key={need} className="tag bg-white text-help ring-1 ring-help/20">
                                     {NEED_LABELS[need]}
                                   </span>
                                 ))}
                               </div>
                               {current.message ? (
-                                <p className="mt-2.5 rounded-xl bg-white/75 px-3 py-2 text-[0.95rem] leading-6 text-ink">
+                                <p className="mt-2.5 rounded-[10px] bg-white/80 px-3 py-2 text-[0.97rem] leading-6 text-ink">
                                   “{current.message}”
                                 </p>
                               ) : null}
@@ -607,9 +696,9 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-5 rounded-2xl border border-dashed border-line bg-frost px-4 py-3 text-sm font-semibold text-muted">
-                      You haven&apos;t checked in yet. Choose <strong className="text-ink">I&apos;m safe</strong> or{" "}
-                      <strong className="text-ink">I need help</strong> above.
+                    <p className="mt-5 rounded-[14px] border border-dashed border-line-strong bg-frost px-4 py-3.5 text-[1.02rem] font-semibold text-muted">
+                      You haven&apos;t checked in yet. Choose <strong className="font-bold text-ink">I&apos;m safe</strong> or{" "}
+                      <strong className="font-bold text-ink">I need help</strong> above.
                     </p>
                   )}
 
@@ -617,14 +706,14 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                     <form
                       id="help-form"
                       onSubmit={submitHelp}
-                      className="rise-in mt-5 rounded-[22px] border-2 border-help/20 bg-help-soft/60 p-5 sm:p-6"
+                      className="mt-5 rounded-[18px] border-2 border-help/25 bg-help-soft p-5 sm:p-6"
                       aria-label="Tell your street what help you need"
                     >
                       <fieldset>
                         <legend className="font-display text-[1.55rem] font-semibold leading-tight">
                           What would help most?
                         </legend>
-                        <p className="mt-1.5 text-sm font-semibold leading-6 text-muted">
+                        <p className="mt-1.5 text-base leading-7 text-muted">
                           Tick everything you need. A volunteer will see it as soon as you send it.
                         </p>
                         <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
@@ -633,10 +722,10 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                             return (
                               <label
                                 key={need}
-                                className={`flex min-h-[60px] cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-[1.02rem] font-extrabold transition ${
+                                className={`flex min-h-[60px] cursor-pointer items-center gap-3 rounded-[12px] border-2 px-4 py-3 text-[1.05rem] font-bold transition-[border-color,background-color] duration-150 ${
                                   checked
-                                    ? "border-blue bg-white text-ink shadow-[0_4px_14px_rgba(27,79,138,0.1)]"
-                                    : "border-transparent bg-white/75 text-ink hover:border-line"
+                                    ? "border-blue bg-white text-ink"
+                                    : "border-transparent bg-white/80 text-ink hover:border-line-strong"
                                 }`}
                               >
                                 <input
@@ -655,7 +744,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                       </fieldset>
 
                       <div className="mt-5">
-                        <label htmlFor="help-message" className="block text-base font-extrabold text-ink">
+                        <label htmlFor="help-message" className="block text-base font-bold text-ink">
                           Anything else your street should know?{" "}
                           <span className="font-semibold text-muted">(optional)</span>
                         </label>
@@ -666,7 +755,7 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                           rows={3}
                           maxLength={500}
                           placeholder="For example: the heating has been off since this morning."
-                          className="field mt-2 resize-y"
+                          className="field mt-2 resize-y text-lg"
                           aria-describedby="help-privacy help-count"
                         />
                         <div className="mt-1.5 flex items-start justify-between gap-4">
@@ -674,14 +763,14 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
                             Please don&apos;t include phone numbers, passwords or medical details. Your coordinator and
                             volunteers can read this note.
                           </p>
-                          <span id="help-count" className="shrink-0 text-xs font-bold text-muted">
+                          <span id="help-count" className="shrink-0 text-[13px] font-bold tabular-nums text-muted">
                             {message.length}/500
                           </span>
                         </div>
                       </div>
 
                       {formError ? (
-                        <p role="alert" className="mt-4 rounded-xl bg-white px-3.5 py-2.5 text-sm font-bold text-help">
+                        <p role="alert" className="mt-4 rounded-[10px] bg-white px-3.5 py-2.5 text-sm font-bold text-help">
                           {formError}
                         </p>
                       ) : null}
@@ -719,51 +808,51 @@ function ResidentView({ mode, snapshot, refresh, refreshError }: ResidentViewPro
               <h2 className="font-display text-2xl font-semibold">What happens next?</h2>
               <ol className="mt-4 space-y-4">
                 <li className="flex gap-3">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-safe-soft font-extrabold text-safe">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-safe-soft font-bold text-safe">
                     1
                   </span>
-                  <p className="text-[0.97rem] leading-7 text-muted">
-                    <strong className="text-ink">Your answer appears live</strong> on your coordinator&apos;s map and
-                    volunteer list.
+                  <p className="text-[1.02rem] leading-7 text-muted">
+                    <strong className="font-bold text-ink">Your answer appears live</strong> on your coordinator&apos;s
+                    map and volunteer list.
                   </p>
                 </li>
                 <li className="flex gap-3">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-help-soft font-extrabold text-help">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-help-soft font-bold text-help">
                     2
                   </span>
-                  <p className="text-[0.97rem] leading-7 text-muted">
-                    <strong className="text-ink">If you need help</strong>, a volunteer can take your visit and knock
-                    on your door.
+                  <p className="text-[1.02rem] leading-7 text-muted">
+                    <strong className="font-bold text-ink">If you need help</strong>, a volunteer can take your visit and
+                    knock on your door.
                   </p>
                 </li>
                 <li className="flex gap-3">
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-mist font-extrabold text-blue">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-mist font-bold text-blue">
                     3
                   </span>
-                  <p className="text-[0.97rem] leading-7 text-muted">
-                    <strong className="text-ink">If things change</strong>, come back and choose a different answer.
-                    Only your latest check-in counts.
+                  <p className="text-[1.02rem] leading-7 text-muted">
+                    <strong className="font-bold text-ink">If an alert starts</strong>, check in again even if you were
+                    already marked safe. A safe answer from before the alert doesn&apos;t count for it.
                   </p>
                 </li>
               </ol>
             </div>
 
-            <div className="rounded-3xl border border-[#c7d9ea] bg-[#e7f1f9] p-5 sm:p-6">
+            <div className="rounded-[18px] border-2 border-amber bg-amber-soft p-5 sm:p-6">
               <h2 className="font-display text-xl font-semibold">Need urgent medical help?</h2>
-              <p className="mt-2 text-[0.95rem] leading-7 text-muted">
+              <p className="mt-2 text-[1.02rem] leading-8 text-ink">
                 Winter Watch is for neighbourly help. If someone&apos;s life is at risk, call{" "}
-                <strong className="text-ink">999</strong> straight away.
+                <strong className="font-bold">999</strong> straight away.
               </p>
             </div>
 
-            <div className="rounded-3xl border border-line bg-white/65 p-5 text-sm leading-6 text-muted sm:p-6">
+            <div className="panel p-5 text-sm leading-6 text-muted sm:p-6">
               <h2 className="font-display text-xl font-semibold text-ink">Your privacy</h2>
               <p className="mt-2">
                 We ask for a home name, an optional address label and what kind of help you need. No phone numbers,
                 emails or medical details are needed.
               </p>
               <p className="mt-2 font-bold text-ink">
-                Households: {STATUS_META.not_checked_in.label} is never treated as “safe”. A coordinator will check.
+                {STATUS_META.not_checked_in.label} is never treated as “safe”. A coordinator will check.
               </p>
             </div>
           </aside>

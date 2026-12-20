@@ -1,14 +1,25 @@
 import { NextResponse } from "next/server";
+import { CoordinatorAuthError } from "@/lib/supabase/coordinator";
 import { SupabaseNotConfiguredError } from "@/lib/supabase/server";
 import { InputError } from "@/lib/validation";
 
 export class ApiError extends Error {
   status: number;
+  code?: string;
+  heldBy?: string;
+  retryAfterSeconds?: number;
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    details: { code?: string; heldBy?: string; retryAfterSeconds?: number } = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = details.code;
+    this.heldBy = details.heldBy;
+    this.retryAfterSeconds = details.retryAfterSeconds;
   }
 }
 
@@ -20,9 +31,24 @@ export async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
+function errorBody(error: string, details: { code?: string; heldBy?: string; retryAfterSeconds?: number }): Record<string, unknown> {
+  const body: Record<string, unknown> = { error };
+  if (details.code) body.code = details.code;
+  if (details.heldBy) body.heldBy = details.heldBy;
+  if (details.retryAfterSeconds) body.retryAfterSeconds = details.retryAfterSeconds;
+  return body;
+}
+
 export function apiErrorResponse(error: unknown): NextResponse {
   if (error instanceof ApiError) {
-    return NextResponse.json({ error: error.message }, { status: error.status });
+    const response = NextResponse.json(errorBody(error.message, error), { status: error.status });
+    if (error.status === 429 && error.retryAfterSeconds) {
+      response.headers.set("Retry-After", String(error.retryAfterSeconds));
+    }
+    return response;
+  }
+  if (error instanceof CoordinatorAuthError) {
+    return NextResponse.json(errorBody(error.message, { code: error.code }), { status: error.status });
   }
   if (error instanceof InputError) {
     return NextResponse.json({ error: error.message }, { status: 400 });

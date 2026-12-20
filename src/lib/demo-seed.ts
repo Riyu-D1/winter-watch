@@ -14,6 +14,8 @@ import { getActiveAlert, isVisitStale } from "./status";
 
 export const DEMO_JOIN_CODE = "ELM-DEMO";
 export const DEMO_STREET_NAME = "Elm Street (demo)";
+/** The demo street's coordinator PIN. Shown on screen wherever it is needed, because it is sample data. */
+export const DEMO_PIN = "123456";
 export const DEMO_CENTER = { lat: 51.5364, lng: -0.1033 };
 export const DEFAULT_MAP_CENTER = DEMO_CENTER;
 
@@ -204,6 +206,8 @@ export function createDemoSeed(now: Date = new Date()): DemoDatabase {
     area: "Northfield (demo area)",
     isDemo: true,
     createdAt: minutesAgo(now, 24 * 60),
+    // Demo mode keeps the PIN locally in plain text so it can be checked without async crypto.
+    coordinatorPin: DEMO_PIN,
   };
 
   const households: DemoDatabase["households"] = DEMO_HOUSEHOLDS.map((household) => ({
@@ -289,6 +293,8 @@ export function buildSnapshot(
     households: enriched,
     alerts,
     activeAlert: getActiveAlert(alerts),
+    locked: !street.coordinatorPin,
+    unlocked: false,
   };
 }
 

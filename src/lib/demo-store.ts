@@ -1,11 +1,16 @@
+import { ApiRequestError } from "./client";
 import {
   DEMO_CENTER,
   DEMO_JOIN_CODE,
+  DEMO_PIN,
   buildSnapshot,
   createDemoSeed,
   getStreetCenter,
 } from "./demo-seed";
-import { formatAlertTitle, isVisitStale } from "./status";
+import { MAX_HOUSEHOLDS_PER_STREET, STREET_FULL_MESSAGE } from "./limits";
+import { isPinFormat, makePin, safeEqual } from "./pin";
+import { applySnapshotPrivacy } from "./snapshot-privacy";
+import { formatAlertTitle, formatVisitConflict, getVisitConflict, isVisitStale } from "./status";
 import {
   InputError,
   makeId,
@@ -25,6 +30,7 @@ import type {
   CreateStreetInput,
   CreateStreetResult,
   DemoDatabase,
+  Street,
   StreetSnapshot,
   VisitInput,
 } from "./types";
@@ -48,7 +54,17 @@ function isDatabase(value: unknown): value is DemoDatabase {
 }
 
 function mergeDemoSeed(db: DemoDatabase): DemoDatabase {
-  if (db.streets.some((street) => street.id === "demo-street")) return db;
+  if (db.streets.some((street) => street.id === "demo-street")) {
+    // Demo stores saved before coordinator PINs existed get the sample PIN added.
+    const needsPin = db.streets.some((street) => street.id === "demo-street" && !street.coordinatorPin);
+    if (!needsPin) return db;
+    return {
+      ...db,
+      streets: db.streets.map((street) =>
+        street.id === "demo-street" ? { ...street, coordinatorPin: DEMO_PIN } : street,
+      ),
+    };
+  }
   const fresh = createDemoSeed();
   const demoId = "demo-street";
   return {
@@ -150,21 +166,54 @@ function findStreet(db: DemoDatabase, joinCode: string) {
   return db.streets.find((street) => street.joinCode === code) ?? null;
 }
 
-export function getDemoSnapshot(joinCode: string): StreetSnapshot | null {
+/** True when the PIN matches this street's stored demo PIN (plain value kept locally). */
+export function isDemoCoordinator(street: Street, pin?: string | null): boolean {
+  const stored = street.coordinatorPin;
+  if (!stored || stored.startsWith("pbkdf2$") || !isPinFormat(pin)) return false;
+  return safeEqual(pin as string, stored);
+}
+
+function requireDemoCoordinator(street: Street, pin?: string | null): void {
+  if (!street.coordinatorPin) {
+    throw new ApiRequestError(
+      "This street has no coordinator PIN, so coordinator changes are locked. Create a new street to get a PIN.",
+      403,
+      { code: "street_locked" },
+    );
+  }
+  if (!pin || !isPinFormat(pin)) {
+    throw new ApiRequestError("Enter the 6-digit coordinator PIN to make this change.", 401, { code: "pin_missing" });
+  }
+  if (!isDemoCoordinator(street, pin)) {
+    throw new ApiRequestError("That coordinator PIN is not right. Check it and try again.", 401, { code: "pin_wrong" });
+  }
+}
+
+/**
+ * Build the snapshot for a street. Without a valid coordinator PIN this is the
+ * public view: coordinator notes are omitted and coordinates are rounded to 3dp.
+ */
+export function getDemoSnapshot(joinCode: string, pin?: string | null): StreetSnapshot | null {
   const db = loadDb();
   const street = findStreet(db, joinCode);
   if (!street) return null;
 
   const householdRows = db.households.filter((household) => household.streetId === street.id);
   const householdIds = new Set(householdRows.map((household) => household.id));
+  const unlocked = isDemoCoordinator(street, pin);
 
-  return buildSnapshot(
-    street,
-    householdRows,
-    db.checkIns.filter((checkIn) => householdIds.has(checkIn.householdId)),
-    db.alerts.filter((alert) => alert.streetId === street.id),
-    db.visits.filter((visit) => householdIds.has(visit.householdId)),
-  );
+  const base: StreetSnapshot = {
+    ...buildSnapshot(
+      street,
+      householdRows,
+      db.checkIns.filter((checkIn) => householdIds.has(checkIn.householdId)),
+      db.alerts.filter((alert) => alert.streetId === street.id),
+      db.visits.filter((visit) => householdIds.has(visit.householdId)),
+    ),
+    locked: !street.coordinatorPin,
+    unlocked,
+  };
+  return applySnapshotPrivacy(base, unlocked);
 }
 
 function commit(db: DemoDatabase, streetId: string) {
@@ -178,6 +227,7 @@ export function createDemoStreet(raw: unknown): CreateStreetResult {
   let joinCode = makeJoinCode(input.area);
   while (db.streets.some((street) => street.joinCode === joinCode)) joinCode = makeJoinCode(input.area);
 
+  const coordinatorPin = makePin();
   const street = {
     id: makeId("street"),
     name: input.name,
@@ -185,9 +235,10 @@ export function createDemoStreet(raw: unknown): CreateStreetResult {
     area: input.area,
     isDemo: false,
     createdAt: new Date().toISOString(),
+    coordinatorPin,
   };
   commit({ ...db, streets: [...db.streets, street] }, street.id);
-  return { streetId: street.id, joinCode };
+  return { streetId: street.id, joinCode, coordinatorPin };
 }
 
 export function addDemoHousehold(joinCode: string, raw: unknown): string {
@@ -197,6 +248,7 @@ export function addDemoHousehold(joinCode: string, raw: unknown): string {
   if (!street) throw new InputError("That street link is not valid.");
 
   const existing = db.households.filter((household) => household.streetId === street.id);
+  if (existing.length >= MAX_HOUSEHOLDS_PER_STREET) throw new InputError(STREET_FULL_MESSAGE);
   const center = street.isDemo ? DEMO_CENTER : getStreetCenter(street.id);
   const index = existing.length;
   const angle = index * 2.399963229728653;
@@ -246,11 +298,12 @@ export function submitDemoCheckIn(joinCode: string, raw: unknown): void {
   );
 }
 
-export function startDemoAlert(joinCode: string, raw: unknown): void {
+export function startDemoAlert(joinCode: string, raw: unknown, pin?: string | null): void {
   const { kind } = parseAlertInput(raw);
   const db = loadDb();
   const street = findStreet(db, joinCode);
   if (!street) throw new InputError("That street link is not valid.");
+  requireDemoCoordinator(street, pin);
 
   const now = new Date().toISOString();
   const ended = db.alerts.map((alert) =>
@@ -268,10 +321,11 @@ export function startDemoAlert(joinCode: string, raw: unknown): void {
   commit({ ...db, alerts: [...ended, alert] }, street.id);
 }
 
-export function endDemoAlert(joinCode: string): void {
+export function endDemoAlert(joinCode: string, pin?: string | null): void {
   const db = loadDb();
   const street = findStreet(db, joinCode);
   if (!street) throw new InputError("That street link is not valid.");
+  requireDemoCoordinator(street, pin);
   const now = new Date().toISOString();
   commit(
     {
@@ -284,11 +338,12 @@ export function endDemoAlert(joinCode: string): void {
   );
 }
 
-export function setDemoPriority(joinCode: string, raw: unknown): void {
+export function setDemoPriority(joinCode: string, raw: unknown, pin?: string | null): void {
   const { householdId, priority } = parsePriorityInput(raw);
   const db = loadDb();
   const street = findStreet(db, joinCode);
   if (!street) throw new InputError("That street link is not valid.");
+  requireDemoCoordinator(street, pin);
   const household = db.households.find((h) => h.id === householdId && h.streetId === street.id);
   if (!household) throw new InputError("That home is no longer on this street.");
 
@@ -301,13 +356,27 @@ export function setDemoPriority(joinCode: string, raw: unknown): void {
   );
 }
 
-export function saveDemoVisit(joinCode: string, raw: unknown): void {
+/**
+ * Assign or complete a visit.
+ *
+ * Volunteers call this without a PIN and can only take an open visit or
+ * complete the visit they hold. The coordinator passes the PIN: that unlocks
+ * reassignment (taking a visit from another volunteer) and completing on their
+ * behalf. A clash throws a 409 ApiRequestError naming who holds the visit.
+ */
+export function saveDemoVisit(joinCode: string, raw: unknown, pin?: string | null): void {
   const input: VisitInput = parseVisitInput(raw);
   const db = loadDb();
   const street = findStreet(db, joinCode);
   if (!street) throw new InputError("That street link is not valid.");
   const household = db.households.find((h) => h.id === input.householdId && h.streetId === street.id);
   if (!household) throw new InputError("That home is no longer on this street.");
+
+  // A supplied PIN must be right; an invalid one is an error, not a silent downgrade to volunteer.
+  if (pin !== undefined && pin !== null && pin !== "") {
+    requireDemoCoordinator(street, pin);
+  }
+  const assignedByCoordinator = isDemoCoordinator(street, pin);
 
   const existing = db.visits
     .filter((visit) => visit.householdId === household.id)
@@ -320,8 +389,15 @@ export function saveDemoVisit(joinCode: string, raw: unknown): void {
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
   const activeExisting = isVisitStale(existing, latestCheckIn) ? null : existing;
 
-  if (input.status === "assigned" && activeExisting?.status === "visited") {
-    throw new InputError("This visit has already been marked as visited.");
+  const conflict = getVisitConflict(
+    { volunteerName: input.volunteerName, status: input.status, assignedByCoordinator },
+    activeExisting,
+  );
+  if (conflict) {
+    throw new ApiRequestError(formatVisitConflict(conflict, household.displayName), 409, {
+      code: conflict.kind,
+      heldBy: conflict.heldBy,
+    });
   }
 
   const now = new Date().toISOString();

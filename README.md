@@ -12,9 +12,10 @@ Built for [**Hackstead: Winterfest**](https://hackstead.devpost.com/) — Winter
 | --- | --- | --- |
 | Landing | `/` | One-sentence explanation, three steps, **Join my street**, **Start a street**, and a button to open the demo street. |
 | Resident check-in | `/s/[joinCode]` | Current alert, choose or add a home, large **I'm safe** / **I need help** buttons, help checkboxes (heating, food, medicine, a lift, a welfare visit), optional message, confirmation and changing your answer later. |
-| Coordinator dashboard | `/s/[joinCode]/coordinator` | Start/end cold snap, snow or power cut alerts; Leaflet map with green/red/grey pins; safe / needs help / not checked in counters; sorted household list; priority toggle; assign a volunteer; QR code and share link; **Reset demo** on the demo street only. |
-| Volunteer view | `/s/[joinCode]/volunteer` | Households that need help or have not checked in, priority first. **I'll visit** and **Mark visited** with an optional note. |
-| Winter safety tips | `/prepare` | Practical tick-off checklist for a cold snap or power cut, with clear 999 guidance. |
+| Coordinator dashboard | `/s/[joinCode]/coordinator` | Protected by a 6-digit coordinator PIN (remembered on the device if you choose). Start/end cold snap, snow or power cut alerts; Leaflet map with colour + glyph pins; safe / needs help / not checked in counters; sorted household list; priority toggle; assign a volunteer; collapsible share panel, QR code and link to a printable poster; inline **Reset demo** confirm on the demo street only. On phones the counts, **Needs attention** list and alert controls come before the map. |
+| Volunteer view | `/s/[joinCode]/volunteer` | Households that need help or have not checked in, priority first. **I'll visit** and **Mark visited** with an optional note. If someone else already holds the visit, the page says who and offers a refresh. |
+| Printable QR poster | `/s/[joinCode]/poster` | A one-page poster for a window or noticeboard: large QR code, join code, three steps and the 999 line. Print-friendly. |
+| Winter safety tips | `/prepare` | Practical tick-off checklist for a cold snap or power cut, with progress count, a print button and clear 999 guidance. |
 
 The key demo moment: a resident taps **I need help** on a phone and the request appears live on the coordinator's map on another screen, without a refresh.
 
@@ -28,7 +29,16 @@ A completed visit only answers the check-in it was made for. If a resident asks 
 - 3 need help (one with a visit assigned, one already visited)
 - 5 not checked in, **two of them priority households** (Doreen Price and Tom & Jean Ellis)
 
-All sample households, names and notes are fictional and labelled as demo data throughout the app. **Reset demo** on the coordinator page puts the sample street back to its starting state.
+All sample households, names and notes are fictional and labelled as demo data throughout the app. **Reset demo** on the coordinator page puts the sample street back to its starting state. The demo coordinator PIN is **123456**; a new street gets its own random 6-digit PIN, shown once to the person who created it.
+
+An alert starts a fresh picture: a "safe" check-in made before the alert began no longer counts as safe for that alert (the resident page says "checked in safe before this alert"), and "I need help" always counts. A home with no PIN-hashed street record is *locked*: coordinator changes are refused until a PIN exists (the seed includes one for the demo street).
+
+## Coordinator PIN and privacy
+
+- **Coordinator PIN.** Six digits, stored only as a PBKDF2-SHA-256 hash (`pbkdf2$100000$salt$hash`) — in Supabase via migration `20261218000100_coordinator_pin.sql`, or in `localStorage` in demo mode. The coordinator page shows a PIN gate; "Remember on this device" stores the PIN locally, and **Forget PIN** removes it. API requests carry the PIN in the `x-coordinator-pin` header. A wrong or missing PIN gets `401` with `pin_missing` / `pin_wrong`; a street without a PIN gets `403 street_locked`.
+- **What a public snapshot hides.** Without a valid PIN, household notes are omitted and pin coordinates are rounded to three decimal places (about 110 m) so the map does not reveal a front door. With a valid PIN the snapshot carries exact coordinates and notes. In demo mode this filtering happens when the snapshot is built in the browser; the PIN is a courtesy lock, not a security boundary there.
+- **Rate limits and capacity.** API routes apply per-instance, in-memory rate limits over a 10-minute window (300 reads, 90 joins, 80 writes, 40 coordinator calls and 10 street creations per IP; keyed by IP and street where it helps). Over the limit returns `429` with `code: "rate_limited"` and `Retry-After`. A street holds at most 200 households (`409 street_full`). In-memory limits reset when a server instance recycles; use a shared store for a multi-instance production deployment.
+- **Visit conflicts.** Taking or completing a visit that someone else already holds returns `409` with `code: "taken"` or `"already_visited"` and `heldBy` (the volunteer's name). The holder can still take or complete it, and a coordinator with a valid PIN can reassign or complete any visit.
 
 ## Two data modes
 
@@ -82,7 +92,7 @@ Supabase now recommends its newer API keys. Either key style works in the variab
 
 1. Create a free project at <https://supabase.com> (the free plan is enough).
 2. Create the tables and demo data. Either:
-   - In the Supabase dashboard **SQL Editor**, run [`supabase/migrations/20261218000000_initial_schema.sql`](supabase/migrations/20261218000000_initial_schema.sql), then [`supabase/seed.sql`](supabase/seed.sql); or
+   - In the Supabase dashboard **SQL Editor**, run the migrations in order — [`supabase/migrations/20261218000000_initial_schema.sql`](supabase/migrations/20261218000000_initial_schema.sql), then [`supabase/migrations/20261218000100_coordinator_pin.sql`](supabase/migrations/20261218000100_coordinator_pin.sql) — and then [`supabase/seed.sql`](supabase/seed.sql); or
    - After authenticating the Supabase MCP in Cursor (below), ask the Cursor agent to apply those two files to project `rgvtvmtrrjqqukxbhugc` and run the security advisors.
 3. In **Project Settings → API Keys**, copy the project URL and either the publishable and secret keys or the legacy `anon` and `service_role` keys. Put them in `.env.local` locally or in Vercel's environment variable settings. Never commit them or paste them into chat.
 4. Add the values to Vercel for the Production, Preview and Development environments as needed, then redeploy.
@@ -91,7 +101,7 @@ The migration creates `streets`, `households`, `check_ins`, `alerts` and `visits
 
 After each write, the server sends a lightweight Realtime Broadcast `refresh` signal using the REST batch endpoint (`POST /realtime/v1/api/broadcast`) with the public key on the `apikey` header. Publishing keys are not JWTs, so the app does not send them as `Authorization: Bearer`. Clients re-fetch through the API, which keeps the live update working without exposing table rows through Realtime.
 
-> **Security note for a real deployment:** there is no coordinator login in this build. Anyone with a street link can use the coordinator and volunteer views, and anyone who can read the resident link can see households on that street. Do not put real sensitive personal or medical information in check-in notes. See "What still needs setting up" below.
+> **Security note for a real deployment:** coordinator actions are protected by a 6-digit PIN, but anyone with the street link can still open the resident and volunteer views and see the public snapshot (names, address labels, statuses, help needs, visit notes — no coordinator notes and only rounded coordinates). Do not put real sensitive personal or medical information in check-in messages or visit notes. See "What still needs setting up" below.
 
 ### Supabase MCP in Cursor
 
@@ -117,19 +127,14 @@ Then copy the project URL and keys from the Supabase dashboard into `.env.local`
 
 ### Agent Skills
 
-The Supabase Agent Skills are installed in [`.agents/skills/`](.agents/skills):
+Design and front-end skills are installed in [`.agents/skills/`](.agents/skills):
 
-- `supabase` — Supabase products, CLI, MCP, RLS and security guidance.
-- `supabase-postgres-best-practices` — schema, index, RLS and query guidance.
+- `frontend-ui-engineering` — production-quality, accessible, responsive UI.
+- `accessibility-engineering` — WCAG 2.2 AA auditing and remediation.
+- `unslop` — removes generic AI-looking UI in favour of a deliberate design direction. Adapted from **Damir Sokolovsky**, licensed **CC BY 4.0**; see the credits section.
+- `web-design-guidelines` — interface guideline checks.
 
-Reinstall or update them with:
-
-```bash
-skills add supabase/agent-skills --skill supabase
-skills add supabase/agent-skills --skill supabase-postgres-best-practices
-```
-
-Or, in an interactive terminal, run `npx skills add supabase/agent-skills` and choose the skills to install.
+Update them with `skills add <owner/repo> --skill <id>`.
 
 ## Deploying to Vercel (Hobby plan, free)
 
@@ -188,7 +193,7 @@ docs/
 
 ## Tests
 
-`npm test` runs Vitest (27 tests in 2 files):
+`npm test` runs Vitest (**81 tests in 8 files**): `status.test.ts` (31), `demo-store.test.ts` (14), `api.test.ts` (10: route validation, PIN responses, 429 rate limits, 409 visit conflicts, 403 locked streets), `validation.test.ts` (8), `pin.test.ts` (7), `rate-limit.test.ts` (4), `household-filter.test.ts` (4: resident search/filter threshold) and `snapshot-privacy.test.ts` (3: notes omitted, coordinates rounded, unlocked snapshot unchanged). The original two files cover:
 
 `src/lib/status.test.ts` covers the pure logic in `src/lib/status.ts`:
 
@@ -209,8 +214,13 @@ docs/
 
 ## Tools and AI tools used
 
-- **Stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Supabase, Leaflet, OpenStreetMap tiles, Vitest.
-- **Libraries:** `@supabase/supabase-js`, `leaflet`, `lucide-react` (icons), `qrcode.react` (share QR code), Fontsource variable fonts (Manrope and Fraunces, self-hosted).
+- **Stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Supabase, Leaflet, OpenStreetMap tiles, Three.js, Vitest.
+- **Libraries:** `@supabase/supabase-js`, `leaflet`, `lucide-react` (icons), `qrcode.react` (share QR code), `three` (landing hero scene), Fontsource variable fonts (Manrope and Fraunces, self-hosted).
+- **Design direction:** "lit windows on a cold street" — Fraunces headings, Manrope UI, navy/frost/amber, warm paper-white surfaces. Status is always colour + glyph + word; 999 guidance stays visible; demo data is labelled.
+- **Landing hero (Three.js) and reactive snow:** both are original code written for Winter Watch using only Three.js primitives and the Canvas 2D API; no third-party snippets were copied. `three` is MIT licensed (© three.js authors). A web search for existing open-source patterns was attempted this session but the search tool was unavailable, so no external pattern is credited or used.
+  - Hero: low-poly street at dusk with warm lit windows, one-draw-call snow particles and subtle pointer/tilt parallax. The scene is lazily imported after first paint (and skipped on `saveData`), pixel ratio is capped at 1.75 (1.5 on narrow canvases), there are no shadows, flake count halves on small screens or ≤4 cores, the animation loop runs only while the card is on screen and the tab is visible, and reduced motion shows one static frame. If WebGL is missing, the import fails or the context is lost, the server-rendered SVG illustration stays in place with no layout shift.
+  - Snow dusting: a single `pointer-events: none` canvas draws a thin ridge on elements marked `data-snow` (hero card, step/trust/role cards, key panels and buttons, the street-view tab bar). Snow brushes off within ±26px of the cursor and settles back after about nine seconds. It never covers text, skips reduced motion, stops its loop when no flakes are falling, caps DPR at 1.5 and hides in print.
+- **Icons and share image:** generated once with [`scripts/generate-images.mjs`](scripts/generate-images.mjs) (uses `sharp` via `npm install --no-save`, not a project dependency); the PNGs in `public/` are committed.
 - **Supabase tooling:** Supabase Agent Skills (`supabase` and `supabase-postgres-best-practices`) installed under `.agents/skills/`, and the Supabase MCP server configured for Cursor in `.cursor/mcp.json`. The shared-mode Realtime Broadcast call follows Supabase's REST batch API, and the env variables accept either the new publishable/secret keys or the legacy anon/service-role keys.
 - **AI coding tool:** Freecode, an AI coding agent, was used to scaffold the project, write the implementation, tests and documentation.
 - **Fictional data:** all demo households, names, messages and coordinator notes were written for the demo and do not describe real people.
@@ -219,8 +229,9 @@ docs/
 
 - **Supabase login, migration and keys.** The SQL, seed, MCP config (`.cursor/mcp.json`) and Agent Skills are ready, but the Cursor MCP login (`agent mcp enable supabase`, `agent mcp login supabase`, `agent mcp list`) has to be run in Cursor on your machine. After that, apply the migration and seed to project `rgvtvmtrrjqqukxbhugc` and put the project URL plus key pair in `.env.local` and Vercel for shared mode across devices. Without keys the app runs in browser demo mode.
 - **Vercel deployment** and setting `NEXT_PUBLIC_APP_URL` to the public URL.
-- **Coordinator access control.** This build has no login or coordinator secret; anyone with a street link can open the coordinator and volunteer views. That is a deliberate hackathon simplification and should be added before use with real communities.
-- **Rate limiting and abuse protection** on the write endpoints before a public launch.
+- **Coordinator PIN limits.** Coordinator actions need a 6-digit PIN, but the resident, volunteer and public snapshots are open to anyone with the street link, and in demo mode the PIN is only a browser-side courtesy lock. Rate limits are in-memory per server instance. Add accounts or a hosted shared rate-limit store before use with real communities.
+- **Accessibility audit:** checked at source level (focus styles, labels, live regions, reduced motion, 360px and zoom-friendly layouts); no automated axe/pa11y run or screen-reader test was possible in this workspace.
+- **Landing hero 3D and snow** were verified by typecheck and production build, not in a real browser (no WebGL or pointer testing was available here). The static SVG fallback is server-rendered, so the hero is complete without them.
 - **Demo video:** Hackstead asks for a 3–5 minute demo video. The script in [`docs/DEMO-SCRIPT.md`](docs/DEMO-SCRIPT.md) is ready, but no video has been recorded.
 - **Public links:** the submission also needs a live Vercel URL and a public GitHub repository. Neither has been published from this workspace.
 - **Devpost submission** has not been made; see [`docs/SUBMISSION.md`](docs/SUBMISSION.md) for a draft.

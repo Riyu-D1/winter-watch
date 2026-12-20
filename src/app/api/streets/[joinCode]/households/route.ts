@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, ApiError, readJsonBody, requireStreetId } from "@/lib/api";
 import { DEMO_CENTER, getStreetCenter } from "@/lib/demo-seed";
+import { MAX_HOUSEHOLDS_PER_STREET, STREET_FULL_MESSAGE } from "@/lib/limits";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { broadcastStreetRefresh, getSupabaseAdmin } from "@/lib/supabase/server";
 import { findStreetForApi } from "@/lib/supabase/street-lookup";
 import { parseAddHousehold } from "@/lib/validation";
@@ -10,6 +12,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request, context: { params: Promise<{ joinCode: string }> }) {
   try {
     const { joinCode } = await context.params;
+    enforceRateLimit(request, "join", joinCode);
     const input = parseAddHousehold(await readJsonBody(request));
     const supabase = getSupabaseAdmin();
     const street = await findStreetForApi(supabase, joinCode);
@@ -21,6 +24,9 @@ export async function POST(request: Request, context: { params: Promise<{ joinCo
       .select("id")
       .eq("street_id", streetId);
     if (countError) throw countError;
+    if ((existing?.length ?? 0) >= MAX_HOUSEHOLDS_PER_STREET) {
+      throw new ApiError(409, STREET_FULL_MESSAGE, { code: "street_full" });
+    }
 
     const center = street.is_demo ? DEMO_CENTER : getStreetCenter(streetId);
     const index = existing?.length ?? 0;

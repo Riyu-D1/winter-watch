@@ -4,8 +4,9 @@
 
 delete from public.streets where join_code = 'ELM-DEMO';
 
-insert into public.streets (id, name, join_code, area, is_demo, created_at)
-values ('demo-street', 'Elm Street (demo)', 'ELM-DEMO', 'Northfield (demo area)', true, now() - interval '24 hours');
+-- The demo coordinator PIN is 123456. Only its salted hash is stored here.
+insert into public.streets (id, name, join_code, area, is_demo, coordinator_pin_hash, created_at)
+values ('demo-street', 'Elm Street (demo)', 'ELM-DEMO', 'Northfield (demo area)', true, 'pbkdf2$100000$9f2c1a7b4e6d8c0f3a5b7d9e1c2f4a6b$a25e3b8f59ca33fc7e02e60480050838b4078c678003e280d011c5364b09f12e', now() - interval '24 hours');
 
 insert into public.households (id, street_id, display_name, address_label, lat, lng, priority, notes, created_at)
 values

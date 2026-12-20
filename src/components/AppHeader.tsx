@@ -24,14 +24,14 @@ export function AppHeader({ streetCode, activeRole }: AppHeaderProps) {
   const code = streetCode ? encodeURIComponent(streetCode) : "";
 
   return (
-    <header className="no-print sticky top-0 z-50 border-b border-line/80 bg-frost/92 backdrop-blur-md">
+    <header data-snow-occluder className="no-print sticky top-0 z-50 border-b border-line bg-frost">
       <div className="wrap flex h-[4.4rem] items-center justify-between gap-4">
         <BrandMark />
         <nav aria-label="Main" className="flex items-center gap-1 sm:gap-2">
           <Link
             href="/prepare"
             aria-current={onPrepare ? "page" : undefined}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-full px-3.5 text-sm font-bold transition sm:px-4 ${
+            className={`inline-flex min-h-12 items-center gap-2 rounded-[10px] px-3.5 text-sm font-bold transition-[background-color,color] duration-150 sm:px-4 ${
               onPrepare ? "bg-navy text-white" : "text-ink hover:bg-mist"
             }`}
           >
@@ -43,7 +43,7 @@ export function AppHeader({ streetCode, activeRole }: AppHeaderProps) {
       </div>
 
       {streetCode && activeRole ? (
-        <nav aria-label="Street views" className="border-t border-line/70 bg-white/65">
+        <nav data-snow aria-label="Street views" className="border-t border-line bg-paper">
           <div className="wrap flex gap-1.5 overflow-x-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {ROLE_TABS.map((tab) => {
               const active = tab.role === activeRole;
@@ -53,8 +53,8 @@ export function AppHeader({ streetCode, activeRole }: AppHeaderProps) {
                   key={tab.role}
                   href={`/s/${code}${tab.suffix}`}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full px-3.5 text-[0.83rem] font-extrabold transition sm:text-sm ${
-                    active ? "bg-navy text-white shadow-sm" : "text-muted hover:bg-mist hover:text-ink"
+                  className={`inline-flex min-h-12 shrink-0 items-center gap-2 rounded-[10px] px-3.5 text-sm font-bold transition-[background-color,color] duration-150 ${
+                    active ? "bg-navy text-white" : "text-muted hover:bg-mist hover:text-ink"
                   }`}
                 >
                   <Icon aria-hidden="true" className="h-4 w-4" />

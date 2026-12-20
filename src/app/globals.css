@@ -1,25 +1,30 @@
 @import "tailwindcss";
 
+/* Winter Watch — "lit windows on a cold street".
+   Cold pavement background, warm paper-white surfaces, one navy ink, amber only
+   for warmth and help that is on its way. Green and red are reserved for status. */
 @theme {
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Fraunces Variable", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
 
-  --color-ink: #102a43;
-  --color-navy: #0d2742;
-  --color-blue: #1b4f8a;
-  --color-blue-bright: #2a6db3;
-  --color-frost: #f2f6fa;
-  --color-mist: #e5eef6;
-  --color-line: #d5e0eb;
-  --color-muted: #536579;
-  --color-muted-soft: #edf2f6;
+  --color-ink: #13293d;
+  --color-navy: #0f2740;
+  --color-blue: #1b4a73;
+  --color-frost: #e8edf1;
+  --color-mist: #dbe3ea;
+  --color-paper: #fffdf8;
+  --color-paper-soft: #f8f2e7;
+  --color-line: #d2dae1;
+  --color-line-strong: #9fb0bf;
+  --color-muted: #42556a;
+  --color-muted-soft: #e2e8ee;
   --color-safe: #176b4d;
-  --color-safe-soft: #e7f5ef;
+  --color-safe-soft: #e4f2ec;
   --color-help: #b42318;
-  --color-help-soft: #fdecea;
+  --color-help-soft: #fcebe8;
   --color-amber: #f3b33d;
-  --color-amber-deep: #8a4b08;
-  --color-amber-soft: #fff4dc;
+  --color-amber-deep: #7a4206;
+  --color-amber-soft: #fdf1d8;
 }
 
 @layer base {
@@ -32,6 +37,7 @@
     background-color: var(--color-frost);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-weight: 500;
     font-feature-settings: "ss01" on, "cv11" on;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -43,12 +49,17 @@
   h4 {
     font-family: var(--font-display);
     font-optical-sizing: auto;
-    letter-spacing: -0.022em;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
 
   p {
     text-wrap: pretty;
+  }
+
+  strong,
+  b {
+    font-weight: 700;
   }
 
   ::selection {
@@ -57,8 +68,8 @@
   }
 
   :focus-visible {
-    outline: 3px solid #1d5fa3;
-    outline-offset: 3px;
+    outline: 3px solid #1b5e9c;
+    outline-offset: 2px;
   }
 
   button,
@@ -85,12 +96,11 @@
     left: -9999px;
     top: 0;
     z-index: 2000;
-    border-radius: 9999px;
+    border-radius: 10px;
     background: var(--color-navy);
     color: #fff;
     padding: 0.85rem 1.25rem;
     font-weight: 800;
-    box-shadow: 0 12px 30px rgba(13, 39, 66, 0.3);
   }
 
   .skip-link:focus {
@@ -103,32 +113,33 @@
     outline-color: var(--color-amber);
   }
 
+  /* Flat, calm controls: colour changes only, no lift, no coloured shadows. */
   .btn {
-    @apply inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-6 py-3 text-[0.95rem] font-extrabold leading-none transition duration-200 disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[10px] border-2 border-transparent px-5 py-3 text-[0.95rem] font-extrabold leading-none transition-[background-color,border-color,color] duration-150 disabled:cursor-not-allowed disabled:opacity-55;
   }
 
   .btn-lg {
-    @apply min-h-14 px-7 text-base;
+    @apply min-h-14 px-6 text-base;
   }
 
   .btn-sm {
-    @apply min-h-10 px-4 py-2 text-sm;
+    @apply min-h-12 px-4 py-2.5 text-sm;
   }
 
   .btn-primary {
-    @apply bg-blue text-white shadow-[0_8px_22px_rgba(27,79,138,0.22)] hover:-translate-y-0.5 hover:bg-navy active:translate-y-0;
+    @apply bg-navy text-white hover:bg-blue;
   }
 
   .btn-dark {
-    @apply bg-navy text-white hover:-translate-y-0.5 hover:bg-blue active:translate-y-0;
+    @apply bg-navy text-white hover:bg-blue;
   }
 
   .btn-secondary {
-    @apply border border-line bg-white text-ink hover:border-blue hover:bg-mist;
+    @apply border-line-strong bg-paper text-ink hover:border-blue hover:bg-frost;
   }
 
   .btn-amber {
-    @apply bg-amber text-ink shadow-[0_8px_22px_rgba(243,179,61,0.25)] hover:-translate-y-0.5 hover:bg-[#f8c35c] active:translate-y-0;
+    @apply border-amber bg-amber text-ink hover:bg-[#f8c25c];
   }
 
   .btn-ghost {
@@ -136,104 +147,71 @@
   }
 
   .btn-danger {
-    @apply bg-help text-white hover:-translate-y-0.5 hover:bg-[#941c13] active:translate-y-0;
+    @apply bg-help text-white hover:bg-[#981d13];
   }
 
   .field {
-    @apply min-h-12 w-full rounded-xl border border-line bg-white px-4 py-3 text-base font-medium text-ink shadow-[inset_0_1px_2px_rgba(16,42,67,0.04)] transition placeholder:font-normal placeholder:text-muted/70;
+    @apply min-h-12 w-full rounded-[10px] border border-line-strong bg-white px-3.5 py-3 text-base font-medium text-ink transition-[border-color] duration-150 placeholder:font-normal placeholder:text-muted/75;
   }
 
   .field:hover {
-    border-color: #b8c9da;
+    border-color: #7d94a8;
   }
 
   .field:focus {
     border-color: var(--color-blue);
-    outline: 3px solid rgba(27, 79, 138, 0.22);
+    outline: 3px solid rgba(27, 74, 115, 0.25);
     outline-offset: 1px;
   }
 
   .panel {
-    @apply rounded-3xl border border-line bg-white shadow-[0_14px_50px_rgba(16,42,67,0.07)];
+    @apply rounded-[18px] border border-line bg-paper;
   }
 
   .tag {
-    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold leading-5;
+    @apply inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[13px] font-bold leading-5;
   }
 
   .text-link {
-    @apply font-bold text-blue underline decoration-blue/30 decoration-2 underline-offset-4 transition hover:decoration-blue;
+    @apply font-bold text-blue underline decoration-blue/40 decoration-2 underline-offset-4 transition-[text-decoration-color] duration-150 hover:decoration-blue;
   }
 
   .eyebrow {
-    @apply text-[0.78rem] font-extrabold tracking-[0.02em] text-blue;
+    @apply text-[13px] font-bold text-blue;
   }
 
   .status-dot {
     @apply inline-block h-2.5 w-2.5 shrink-0 rounded-full;
+  }
+
+  /* Small "lit window" status marker: colour, glyph and a word always together. */
+  .status-mark {
+    @apply grid h-7 w-7 shrink-0 place-items-center rounded-full text-sm font-extrabold leading-none text-white;
   }
 }
 
 /* ---------- Loading ---------- */
 
 .skeleton {
-  position: relative;
-  overflow: hidden;
-  background: #e2ebf3;
-  border-radius: 0.85rem;
+  background: #d9e1e8;
+  border-radius: 10px;
 }
 
-.skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
-  animation: ww-shimmer 1.5s infinite;
-}
-
-@keyframes ww-shimmer {
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-/* ---------- Live indicators ---------- */
+/* ---------- Live indicator (steady, no looping pulse) ---------- */
 
 .live-dot {
-  position: relative;
   display: inline-block;
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 9999px;
-  background: #2fa37a;
+  background: #1f8a63;
 }
 
-.live-dot::after {
-  content: "";
-  position: absolute;
-  inset: -4px;
-  border-radius: inherit;
-  border: 1.5px solid rgba(47, 163, 122, 0.55);
-  animation: ww-ring 2.2s ease-out infinite;
-}
-
-@keyframes ww-ring {
-  0% {
-    transform: scale(0.6);
-    opacity: 0.9;
-  }
-  80%,
-  100% {
-    transform: scale(1.5);
-    opacity: 0;
-  }
-}
-
+/* The one entrance animation in the app, used on the landing hero. */
 @keyframes ww-rise {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -242,22 +220,16 @@
 }
 
 .rise-in {
-  animation: ww-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-.rise-in-delay {
-  animation: ww-rise 0.55s 0.1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: ww-rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
 /* ---------- Leaflet map ---------- */
 
 .leaflet-container {
   font-family: var(--font-sans);
-  background-color: #dce8f2;
-  background-image:
-    radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.55) 0, transparent 42%),
-    linear-gradient(135deg, rgba(255, 255, 255, 0.32) 25%, transparent 25%, transparent 50%, rgba(255, 255, 255, 0.32) 50%, rgba(255, 255, 255, 0.32) 75%, transparent 75%);
-  background-size: auto, 34px 34px;
+  background-color: #dbe4ea;
+  background-image: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.4) 0 1px, transparent 1px 34px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0 1px, transparent 1px 34px);
 }
 
 .leaflet-container a {
@@ -270,26 +242,26 @@
 }
 
 .leaflet-bar {
-  border: 1px solid var(--color-line) !important;
-  box-shadow: 0 8px 20px rgba(16, 42, 67, 0.14) !important;
-  border-radius: 12px !important;
+  border: 1px solid var(--color-line-strong) !important;
+  border-radius: 10px !important;
   overflow: hidden;
+  box-shadow: none !important;
 }
 
 .leaflet-bar a:first-child {
-  border-top-left-radius: 11px !important;
-  border-top-right-radius: 11px !important;
+  border-top-left-radius: 9px !important;
+  border-top-right-radius: 9px !important;
 }
 
 .leaflet-bar a:last-child {
-  border-bottom-left-radius: 11px !important;
-  border-bottom-right-radius: 11px !important;
+  border-bottom-left-radius: 9px !important;
+  border-bottom-right-radius: 9px !important;
 }
 
 .leaflet-control-attribution {
-  background: rgba(255, 255, 255, 0.86) !important;
-  color: #41546a !important;
-  font-size: 10px !important;
+  background: rgba(255, 253, 248, 0.9) !important;
+  color: #42556a !important;
+  font-size: 11px !important;
   padding: 2px 6px !important;
   border-top-left-radius: 8px;
 }
@@ -312,8 +284,6 @@
   background: var(--pin);
   color: #fff;
   font: 800 18px/1 var(--font-sans);
-  box-shadow: 0 5px 14px rgba(13, 39, 66, 0.35);
-  transition: transform 180ms ease, box-shadow 180ms ease;
 }
 
 .ww-marker::after {
@@ -342,9 +312,8 @@
 }
 
 .ww-marker.is-priority {
-  box-shadow:
-    0 0 0 3px var(--color-amber),
-    0 5px 14px rgba(13, 39, 66, 0.35);
+  outline: 3px solid var(--color-amber);
+  outline-offset: 1px;
 }
 
 .ww-marker__star {
@@ -365,23 +334,19 @@
 }
 
 .ww-marker.is-selected {
-  transform: scale(1.18);
-  box-shadow:
-    0 0 0 4px var(--color-navy),
-    0 8px 20px rgba(13, 39, 66, 0.4);
+  outline: 3px solid var(--color-navy);
+  outline-offset: 2px;
 }
 
 .ww-marker.is-selected.is-priority {
-  box-shadow:
-    0 0 0 3px var(--color-amber),
-    0 0 0 6px var(--color-navy),
-    0 8px 20px rgba(13, 39, 66, 0.4);
+  outline: 3px solid var(--color-navy);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--color-amber);
 }
 
 .leaflet-popup-content-wrapper {
-  border-radius: 14px;
+  border-radius: 12px;
   color: var(--color-ink);
-  box-shadow: 0 10px 28px rgba(13, 39, 66, 0.22);
 }
 
 .leaflet-popup-content {
@@ -393,7 +358,7 @@
   display: block;
   margin-top: 2px;
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -413,17 +378,43 @@
   }
 }
 
+.print-only {
+  display: none;
+}
+
 @media print {
   .no-print {
     display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
   }
 
   body {
     background: #fff !important;
   }
 
-  .panel {
-    box-shadow: none !important;
+  .panel,
+  .poster-sheet,
+  .poster-sheet li,
+  label {
     break-inside: avoid;
   }
+
+  /* Keep paper colours and the amber notice when printing. */
+  .poster-sheet,
+  .panel {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Background art (snow dusting, map tiles if they fail to load) never prints. */
+  canvas[aria-hidden="true"] {
+    display: none !important;
+  }
+}
+
+@page {
+  margin: 14mm;
 }

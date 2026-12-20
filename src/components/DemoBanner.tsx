@@ -11,18 +11,18 @@ export function DemoBanner({ mode, isDemoStreet }: DemoBannerProps) {
   if (!isDemoStreet && mode !== "demo") return null;
 
   return (
-    <div className="no-print border-b border-[#c5d9ec] bg-[#e4eff9] text-ink" role="note" aria-label="Demo information">
-      <div className="wrap flex items-start gap-3 py-2.5 text-[0.83rem] leading-5 sm:items-center sm:text-sm">
+    <div className="no-print border-b border-line-strong/70 bg-mist text-ink" role="note" aria-label="Demo information">
+      <div className="wrap flex items-start gap-3 py-2.5 text-[13px] leading-5 sm:items-center sm:text-sm">
         <FlaskConical aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue sm:mt-0" />
         <p>
           {isDemoStreet ? (
             <>
-              <strong className="font-extrabold">Demo data.</strong> Every household, name and status on this street is
+              <strong className="font-bold">Demo data.</strong> Every household, name and status on this street is
               fictional sample data.
             </>
           ) : (
             <>
-              <strong className="font-extrabold">Demo mode.</strong> This street is stored only in this browser.
+              <strong className="font-bold">Demo mode.</strong> This street is stored only in this browser.
             </>
           )}{" "}
           {mode === "demo"

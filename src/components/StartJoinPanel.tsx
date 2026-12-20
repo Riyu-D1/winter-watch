@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, KeyRound, LoaderCircle, MapPin, Play, Plus } from "lucide-react";
 import { createStreet, getDataMode } from "@/lib/adapter";
 import { getErrorMessage } from "@/lib/client";
+import { stashNewStreetPin } from "@/lib/client-storage";
 import type { DataMode } from "@/lib/types";
 import { isValidJoinCode, normaliseJoinCode } from "@/lib/validation";
 
@@ -64,6 +65,8 @@ export function StartJoinPanel() {
     setPending(true);
     try {
       const result = await createStreet(mode, { name: streetName, area });
+      // The PIN is shown once on the coordinator page in this tab. Nothing else stores it.
+      stashNewStreetPin(result.joinCode, result.coordinatorPin);
       router.push(`/s/${encodeURIComponent(result.joinCode)}/coordinator?welcome=1`);
     } catch (caught) {
       setError(getErrorMessage(caught, "We couldn't create your street. Please try again."));
@@ -73,7 +76,7 @@ export function StartJoinPanel() {
 
   return (
     <div className="mt-8">
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => open("join")}
@@ -94,9 +97,9 @@ export function StartJoinPanel() {
           <Plus aria-hidden="true" className="h-5 w-5" />
           Start a street
         </button>
-        <Link href="/s/ELM-DEMO" className="btn btn-amber btn-lg">
+        <Link href="/s/ELM-DEMO" className="text-link inline-flex min-h-12 items-center gap-1.5 px-2 text-[0.95rem]">
           <Play aria-hidden="true" className="h-4 w-4 fill-current" />
-          Open the demo street
+          Or explore the demo street
         </Link>
       </div>
 
@@ -104,7 +107,7 @@ export function StartJoinPanel() {
         <form
           id="join-street-panel"
           onSubmit={handleJoin}
-          className="rise-in panel mt-4 p-5 sm:p-6"
+          className="panel mt-4 p-5 sm:p-6"
           aria-label="Join your street"
         >
           <div className="flex items-start justify-between gap-4">
@@ -118,7 +121,7 @@ export function StartJoinPanel() {
               Close
             </button>
           </div>
-          <label htmlFor="join-code" className="mt-4 block text-sm font-extrabold text-ink">
+          <label htmlFor="join-code" className="mt-4 block text-sm font-bold text-ink">
             Street join code
           </label>
           <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
@@ -133,7 +136,7 @@ export function StartJoinPanel() {
               autoCapitalize="characters"
               spellCheck={false}
               maxLength={24}
-              className="field font-extrabold uppercase tracking-[0.06em]"
+              className="field font-extrabold uppercase tracking-[0.04em]"
               aria-describedby="join-code-help"
               aria-invalid={error ? true : undefined}
             />
@@ -142,7 +145,7 @@ export function StartJoinPanel() {
               <ArrowRight aria-hidden="true" className="h-4 w-4" />
             </button>
           </div>
-          <p id="join-code-help" className="mt-2 text-xs font-semibold text-muted">
+          <p id="join-code-help" className="mt-2 text-[13px] font-semibold text-muted">
             No code?{" "}
             <Link href="/s/ELM-DEMO" className="text-link">
               Open the demo street
@@ -150,7 +153,7 @@ export function StartJoinPanel() {
             to see how it works.
           </p>
           {error ? (
-            <p role="alert" className="mt-3 rounded-xl bg-help-soft px-3.5 py-2.5 text-sm font-bold text-help">
+            <p role="alert" className="mt-3 rounded-[10px] bg-help-soft px-3.5 py-2.5 text-sm font-bold text-help">
               {error}
             </p>
           ) : null}
@@ -161,14 +164,15 @@ export function StartJoinPanel() {
         <form
           id="start-street-panel"
           onSubmit={handleStart}
-          className="rise-in panel mt-4 p-5 sm:p-6"
+          className="panel mt-4 p-5 sm:p-6"
           aria-label="Start a street"
         >
           <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="font-display text-2xl font-semibold">Start a street</h2>
               <p className="mt-1 text-sm leading-6 text-muted">
-                Set up a private check-in page, live coordinator map and volunteer list for your neighbours.
+                Set up a private check-in page, live coordinator map and volunteer list for your neighbours. We&apos;ll
+                show you a 6-digit coordinator PIN once, so have something to write it down with.
               </p>
             </div>
             <button type="button" onClick={() => setPanel(null)} className="btn btn-ghost btn-sm px-3">
@@ -177,7 +181,7 @@ export function StartJoinPanel() {
           </div>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="street-name" className="block text-sm font-extrabold text-ink">
+              <label htmlFor="street-name" className="block text-sm font-bold text-ink">
                 Street name
               </label>
               <input
@@ -194,7 +198,7 @@ export function StartJoinPanel() {
               />
             </div>
             <div>
-              <label htmlFor="street-area" className="block text-sm font-extrabold text-ink">
+              <label htmlFor="street-area" className="block text-sm font-bold text-ink">
                 Area or town
               </label>
               <input
@@ -211,7 +215,7 @@ export function StartJoinPanel() {
             </div>
           </div>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p id="start-mode-help" className="flex items-start gap-2 text-xs font-semibold leading-5 text-muted">
+            <p id="start-mode-help" className="flex items-start gap-2 text-[13px] font-semibold leading-5 text-muted">
               <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-blue" />
               {mode === null
                 ? "Checking how streets are saved…"
@@ -225,7 +229,7 @@ export function StartJoinPanel() {
             </button>
           </div>
           {error ? (
-            <p role="alert" className="mt-3 rounded-xl bg-help-soft px-3.5 py-2.5 text-sm font-bold text-help">
+            <p role="alert" className="mt-3 rounded-[10px] bg-help-soft px-3.5 py-2.5 text-sm font-bold text-help">
               {error}
             </p>
           ) : null}

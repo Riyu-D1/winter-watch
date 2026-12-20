@@ -10,37 +10,37 @@ export function SiteFooter({ minimal = false }: { minimal?: boolean }) {
           <div className="on-dark">
             <BrandMark inverted />
           </div>
-          <p className="mt-4 max-w-md text-[0.95rem] leading-7 text-white/70">
+          <p className="mt-4 max-w-md text-[0.95rem] leading-7 text-white/80">
             Winter Watch helps a street look out for itself during a cold snap, snowstorm or power cut. It is a
             coordination tool, not an emergency service.
           </p>
         </div>
 
         <div className="grid gap-5">
-          <div className="flex items-start gap-3 rounded-2xl border border-amber/40 bg-amber/10 p-4">
+          <div className="flex items-start gap-3 rounded-[12px] border border-amber/45 bg-amber/10 p-4">
             <PhoneCall aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber" />
-            <p className="text-sm leading-6 text-white/85">
-              <strong className="font-extrabold text-white">In a life-threatening emergency, call 999.</strong> If you
+            <p className="text-sm leading-6 text-white/90">
+              <strong className="font-bold text-white">In a life-threatening emergency, call 999.</strong> If you
               are worried about someone&apos;s immediate safety, contact the emergency services first.
             </p>
           </div>
           {!minimal ? (
-            <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-3 text-sm font-bold text-white/80">
-              <Link className="min-h-10 content-center hover:text-amber" href="/">
+            <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-1 text-sm font-bold text-white/85">
+              <Link className="inline-flex min-h-12 items-center hover:text-amber" href="/">
                 Home
               </Link>
-              <Link className="min-h-10 content-center hover:text-amber" href="/prepare">
+              <Link className="inline-flex min-h-12 items-center hover:text-amber" href="/prepare">
                 Winter safety tips
               </Link>
-              <Link className="min-h-10 content-center hover:text-amber" href="/s/ELM-DEMO">
+              <Link className="inline-flex min-h-12 items-center hover:text-amber" href="/s/ELM-DEMO">
                 Demo street
               </Link>
             </nav>
           ) : null}
         </div>
       </div>
-      <div className="border-t border-white/10">
-        <div className="wrap flex flex-col gap-2 py-5 text-xs font-semibold text-white/55 sm:flex-row sm:items-center sm:justify-between">
+      <div className="border-t border-white/15">
+        <div className="wrap flex flex-col gap-2 py-5 text-[13px] font-semibold text-white/70 sm:flex-row sm:items-center sm:justify-between">
           <p>Winter Watch · Built for Hackstead: Winterfest 2026</p>
           <p>No phone numbers. No private medical details. Just enough to help.</p>
         </div>

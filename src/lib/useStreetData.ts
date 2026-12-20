@@ -7,6 +7,9 @@ import type { DataMode, StreetSnapshot } from "./types";
 
 export type StreetLoadStatus = "loading" | "ready" | "not_found" | "error";
 
+/** How long a snapshot may go without a successful refresh before the page warns that it is stale. */
+export const STALE_AFTER_MS = 5 * 60 * 1000;
+
 export interface StreetDataState {
   mode: DataMode | null;
   snapshot: StreetSnapshot | null;
@@ -15,13 +18,23 @@ export interface StreetDataState {
   /** An error from a background refresh, while the last good snapshot stays visible. */
   refreshError: string | null;
   refreshing: boolean;
+  /** When the snapshot in view was last fetched successfully. */
+  lastUpdatedAt: number | null;
+}
+
+interface StreetDataOptions {
+  /** Coordinator PIN for a coordinator page. Changing it reloads the snapshot as that viewer. */
+  pin?: string | null;
+  /** Set to false to hold off loading (for example while a saved PIN is read from storage). */
+  enabled?: boolean;
 }
 
 /**
  * Loads a street, keeps it live (Realtime or BroadcastChannel), and refreshes
  * when the tab regains focus as a fallback if a live signal is missed.
  */
-export function useStreetData(joinCode: string) {
+export function useStreetData(joinCode: string, options: StreetDataOptions = {}) {
+  const { pin = null, enabled = true } = options;
   const [state, setState] = useState<StreetDataState>({
     mode: null,
     snapshot: null,
@@ -29,6 +42,7 @@ export function useStreetData(joinCode: string) {
     error: null,
     refreshError: null,
     refreshing: false,
+    lastUpdatedAt: null,
   });
   const requestRef = useRef(0);
 
@@ -43,7 +57,7 @@ export function useStreetData(joinCode: string) {
 
     try {
       const mode = await getDataMode();
-      const snapshot = await fetchStreetSnapshot(mode, joinCode);
+      const snapshot = await fetchStreetSnapshot(mode, joinCode, pin);
       if (requestId !== requestRef.current) return;
       setState({
         mode,
@@ -52,6 +66,7 @@ export function useStreetData(joinCode: string) {
         error: null,
         refreshError: null,
         refreshing: false,
+        lastUpdatedAt: Date.now(),
       });
     } catch (error) {
       if (requestId !== requestRef.current) return;
@@ -64,7 +79,7 @@ export function useStreetData(joinCode: string) {
         refreshing: false,
       }));
     }
-  }, [joinCode]);
+  }, [joinCode, pin]);
 
   useEffect(() => {
     requestRef.current += 1;
@@ -75,22 +90,23 @@ export function useStreetData(joinCode: string) {
       error: null,
       refreshError: null,
       refreshing: false,
+      lastUpdatedAt: null,
     });
-    void refresh();
-  }, [refresh]);
+    if (enabled) void refresh();
+  }, [refresh, enabled]);
 
   const mode = state.mode;
   const streetId = state.snapshot?.street.id ?? null;
 
   useEffect(() => {
-    if (!mode || !streetId) return;
+    if (!enabled || !mode || !streetId) return;
     return subscribeStreetChanges(mode, streetId, () => {
       void refresh();
     });
-  }, [mode, streetId, refresh]);
+  }, [enabled, mode, streetId, refresh]);
 
   useEffect(() => {
-    if (!mode || !streetId) return;
+    if (!enabled || !mode || !streetId) return;
     const onFocus = () => {
       if (document.visibilityState === "visible") void refresh();
     };
@@ -100,7 +116,7 @@ export function useStreetData(joinCode: string) {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, [mode, streetId, refresh]);
+  }, [enabled, mode, streetId, refresh]);
 
   return { ...state, refresh };
 }

@@ -19,7 +19,7 @@ import type {
   DataMode,
   StreetSnapshot,
 } from "./types";
-import { getErrorMessage } from "./client";
+import { ApiRequestError, getErrorMessage } from "./client";
 
 let modePromise: Promise<DataMode> | null = null;
 
@@ -37,12 +37,36 @@ export function getDataMode(): Promise<DataMode> {
   return modePromise;
 }
 
-async function postJson<T>(path: string, body: unknown = {}): Promise<T> {
+interface ApiErrorPayload {
+  error?: string;
+  code?: string;
+  heldBy?: string;
+  retryAfterSeconds?: number;
+}
+
+/** Turn a failed API response into an ApiRequestError with friendly text and details. */
+export async function apiResponseError(response: Response): Promise<ApiRequestError> {
+  const payload = (await response.json().catch(() => null)) as ApiErrorPayload | null;
+  const fallback =
+    response.status === 429
+      ? "Too many requests from this device. Please wait a few minutes and try again."
+      : "Something went wrong. Please try again.";
+  return new ApiRequestError(payload?.error || fallback, response.status, {
+    code: payload?.code,
+    heldBy: payload?.heldBy,
+    retryAfterSeconds: payload?.retryAfterSeconds,
+  });
+}
+
+async function postJson<T>(path: string, body: unknown = {}, pin?: string | null): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (pin) headers["x-coordinator-pin"] = pin;
+
   let response: Response;
   try {
     response = await fetch(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
       cache: "no-store",
     });
@@ -50,28 +74,37 @@ async function postJson<T>(path: string, body: unknown = {}): Promise<T> {
     throw new Error("We couldn't reach the server. Check your connection and try again.");
   }
 
-  const payload = (await response.json().catch(() => null)) as ({ error?: string } & T) | null;
-  if (!response.ok) {
-    throw new Error(payload?.error || "Something went wrong. Please try again.");
-  }
+  if (!response.ok) throw await apiResponseError(response);
+  const payload = (await response.json().catch(() => null)) as T | null;
   return (payload ?? {}) as T;
 }
 
-export async function fetchStreetSnapshot(mode: DataMode, joinCode: string): Promise<StreetSnapshot | null> {
-  if (mode === "demo") return getDemoSnapshot(joinCode);
+/**
+ * Fetch a street snapshot. Passing the coordinator PIN unlocks coordinator
+ * notes and full-precision coordinates; everyone else gets the public view.
+ */
+export async function fetchStreetSnapshot(
+  mode: DataMode,
+  joinCode: string,
+  pin?: string | null,
+): Promise<StreetSnapshot | null> {
+  if (mode === "demo") return getDemoSnapshot(joinCode, pin);
+
+  const headers: Record<string, string> = {};
+  if (pin) headers["x-coordinator-pin"] = pin;
 
   let response: Response;
   try {
-    response = await fetch(`/api/streets/${encodeURIComponent(joinCode)}`, { cache: "no-store" });
+    response = await fetch(`/api/streets/${encodeURIComponent(joinCode)}`, { cache: "no-store", headers });
   } catch {
     throw new Error("We couldn't reach the server. Check your connection and try again.");
   }
   if (response.status === 404) return null;
+  if (!response.ok) throw await apiResponseError(response);
 
   const payload = (await response.json().catch(() => null)) as
     | { snapshot?: StreetSnapshot; error?: string }
     | null;
-  if (!response.ok) throw new Error(payload?.error || "We couldn't load this street right now.");
   if (!payload?.snapshot) throw new Error("The server returned an empty street.");
   return payload.snapshot;
 }
@@ -102,45 +135,61 @@ export async function submitCheckIn(
   await postJson(`/api/streets/${encodeURIComponent(joinCode)}/check-ins`, input);
 }
 
-export async function startAlert(mode: DataMode, joinCode: string, kind: AlertKind): Promise<void> {
+/** Coordinator only: the PIN travels on the x-coordinator-pin header. */
+export async function startAlert(
+  mode: DataMode,
+  joinCode: string,
+  kind: AlertKind,
+  pin?: string | null,
+): Promise<void> {
   if (mode === "demo") {
-    startDemoAlert(joinCode, { kind });
+    startDemoAlert(joinCode, { kind }, pin);
     return;
   }
-  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/alerts`, { kind });
+  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/alerts`, { kind }, pin);
 }
 
-export async function endAlert(mode: DataMode, joinCode: string): Promise<void> {
+/** Coordinator only. */
+export async function endAlert(mode: DataMode, joinCode: string, pin?: string | null): Promise<void> {
   if (mode === "demo") {
-    endDemoAlert(joinCode);
+    endDemoAlert(joinCode, pin);
     return;
   }
-  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/alerts/end`);
+  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/alerts/end`, {}, pin);
 }
 
+/** Coordinator only. */
 export async function setPriority(
   mode: DataMode,
   joinCode: string,
   householdId: string,
   priority: boolean,
+  pin?: string | null,
 ): Promise<void> {
   if (mode === "demo") {
-    setDemoPriority(joinCode, { householdId, priority });
+    setDemoPriority(joinCode, { householdId, priority }, pin);
     return;
   }
-  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/priority`, { householdId, priority });
+  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/priority`, { householdId, priority }, pin);
 }
 
+/**
+ * Assign or complete a visit. Volunteers call this without a PIN. The
+ * coordinator passes `asCoordinator` and the PIN, which allows reassigning a
+ * visit that already belongs to another volunteer.
+ */
 export async function saveVisit(
   mode: DataMode,
   joinCode: string,
   input: { householdId: string; volunteerName: string; status: "assigned" | "visited"; note: string },
+  options: { pin?: string | null; asCoordinator?: boolean } = {},
 ): Promise<void> {
   if (mode === "demo") {
-    saveDemoVisit(joinCode, input);
+    saveDemoVisit(joinCode, input, options.asCoordinator ? options.pin : undefined);
     return;
   }
-  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/visits`, input);
+  const body = options.asCoordinator ? { ...input, assignedByCoordinator: true } : input;
+  await postJson(`/api/streets/${encodeURIComponent(joinCode)}/visits`, body, options.asCoordinator ? options.pin : undefined);
 }
 
 export async function resetDemo(mode: DataMode, joinCode: string): Promise<void> {

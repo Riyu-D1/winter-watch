@@ -17,7 +17,7 @@ export function StreetStateView({ kind, joinCode, message, onRetry }: StreetStat
       <main id="main" className="wrap flex-1 py-9 lg:py-12" aria-busy="true">
         <div role="status" aria-live="polite" className="space-y-6">
           <span className="sr-only">Loading your street…</span>
-          <div className="skeleton h-16 w-full max-w-2xl rounded-2xl" />
+          <div className="skeleton h-16 w-full max-w-2xl rounded-[14px]" />
           <div className="space-y-2.5">
             <div className="skeleton h-10 w-64 max-w-[80%]" />
             <div className="skeleton h-5 w-full max-w-xl" />
@@ -26,9 +26,9 @@ export function StreetStateView({ kind, joinCode, message, onRetry }: StreetStat
             <div className="panel space-y-4 p-5">
               <div className="flex items-center justify-between gap-3">
                 <div className="skeleton h-6 w-40" />
-                <div className="skeleton h-8 w-24 rounded-full" />
+                <div className="skeleton h-8 w-24 rounded-[8px]" />
               </div>
-              <div className="skeleton h-[330px] w-full rounded-2xl" />
+              <div className="skeleton h-[330px] w-full rounded-[12px]" />
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="skeleton h-14" />
                 <div className="skeleton h-14" />
@@ -36,12 +36,12 @@ export function StreetStateView({ kind, joinCode, message, onRetry }: StreetStat
               </div>
             </div>
             <div className="space-y-4">
-              <div className="skeleton h-24 w-full rounded-3xl" />
+              <div className="skeleton h-24 w-full rounded-[18px]" />
               <div className="panel space-y-3 p-5">
                 <div className="skeleton h-6 w-36" />
                 <div className="skeleton h-5 w-full" />
                 <div className="skeleton h-5 w-4/5" />
-                <div className="skeleton h-12 w-36 rounded-full" />
+                <div className="skeleton h-12 w-36 rounded-[10px]" />
               </div>
               <div className="panel space-y-3 p-5">
                 <div className="skeleton h-6 w-44" />
@@ -68,7 +68,7 @@ export function StreetStateView({ kind, joinCode, message, onRetry }: StreetStat
       <div className="panel mx-auto max-w-2xl p-7 text-center sm:p-10">
         <span
           aria-hidden="true"
-          className={`mx-auto grid h-16 w-16 place-items-center rounded-3xl ${
+          className={`mx-auto grid h-16 w-16 place-items-center rounded-[14px] ${
             notFound ? "bg-mist text-blue" : "bg-help-soft text-help"
           }`}
         >
@@ -94,7 +94,7 @@ export function StreetStateView({ kind, joinCode, message, onRetry }: StreetStat
         </div>
         {notFound ? (
           <p className="mt-5 text-sm font-semibold text-muted">
-            Want to set up your own? Go home and choose <span className="font-extrabold text-ink">Start a street</span>.
+            Want to set up your own? Go home and choose <span className="font-bold text-ink">Start a street</span>.
           </p>
         ) : null}
       </div>

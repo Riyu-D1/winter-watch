@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, PhoneCall, RotateCcw, Snowflake } from "lucide-react";
+import { ArrowRight, PhoneCall, Printer, RotateCcw } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 
@@ -85,49 +85,97 @@ export default function PreparePage() {
     }
   }
 
-  const total = SECTIONS.reduce((sum, section) => sum + section.items.length, 0);
+  const allIds = SECTIONS.flatMap((section, sectionIndex) => section.items.map((_, itemIndex) => `${sectionIndex}-${itemIndex}`));
+  const total = allIds.length;
+  const done = checked.filter((id) => allIds.includes(id)).length;
+  const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+  const allDone = done === total;
 
   return (
     <>
       <AppHeader />
       <main id="main" className="flex-1 py-8 lg:py-12">
         <div className="wrap max-w-4xl">
+          <div className="print-only mb-6 border-b border-ink pb-4">
+            <p className="font-display text-2xl font-semibold">Winter Watch — winter safety checklist</p>
+            <p className="mt-1 text-sm font-bold">winter-watch · In a life-threatening emergency, call 999.</p>
+          </div>
+
           <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="eyebrow">Winter safety tips</p>
               <h1 className="mt-1.5 font-display text-[2.2rem] font-semibold leading-[1.05] sm:text-[3rem]">
                 Ready for a cold snap or power cut
               </h1>
-              <p className="mt-3 max-w-2xl text-[1.04rem] leading-8 text-muted">
+              <p className="mt-3 max-w-2xl text-[1.08rem] leading-8 text-muted">
                 A short, practical checklist for you and your neighbours. Tick things off as you go; your progress stays
                 on this device.
               </p>
             </div>
-            <span className="tag shrink-0 bg-white px-4 py-2 text-sm text-blue ring-1 ring-line">
-              {checked.length} of {total} done
-            </span>
+            <button type="button" onClick={() => window.print()} className="btn btn-secondary no-print shrink-0 self-start sm:self-auto">
+              <Printer aria-hidden="true" className="h-4 w-4" />
+              Print checklist
+            </button>
           </div>
 
           <div
             role="note"
             aria-label="Emergency information"
-            className="mt-6 flex items-start gap-3.5 rounded-2xl border-2 border-amber bg-amber-soft p-4 sm:p-5"
+            className="mt-6 flex items-start gap-3.5 rounded-[14px] border-2 border-amber bg-amber-soft p-4 sm:p-5"
           >
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-ink text-amber" aria-hidden="true">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-ink text-amber" aria-hidden="true">
               <PhoneCall className="h-5 w-5" />
             </span>
-            <p className="text-[1rem] font-bold leading-7 text-ink">
+            <p className="text-[1.02rem] font-bold leading-7 text-ink">
               In a life-threatening emergency, call <strong className="font-extrabold">999</strong>. For urgent medical
               help that is not life-threatening, call NHS 111. For a power cut, call 105.
             </p>
           </div>
 
+          <div data-snow className="panel mt-5 p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="text-base font-bold text-ink">
+                {allDone ? "All done. Keep this list somewhere handy." : "Your progress"}
+              </p>
+              <p className="text-sm font-bold tabular-nums text-muted">
+                {done} of {total} done
+              </p>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Checklist progress"
+              aria-valuemin={0}
+              aria-valuemax={total}
+              aria-valuenow={done}
+              aria-valuetext={`${done} of ${total} done`}
+              className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-mist"
+            >
+              <div
+                className="h-full rounded-full bg-blue transition-[width] duration-300"
+                style={{ width: `${percent}%` }}
+              />
+            </div>
+            <p className="sr-only" role="status" aria-live="polite">
+              {done} of {total} done
+            </p>
+          </div>
+
           <div className="mt-6 space-y-5">
             {SECTIONS.map((section, sectionIndex) => (
-              <section key={section.title} className="panel p-5 sm:p-7" aria-labelledby={`prepare-section-${sectionIndex}`}>
-                <div className="flex items-center gap-3">
-                  <Snowflake aria-hidden="true" className="h-5 w-5 shrink-0 text-blue" />
-                  <h2 id={`prepare-section-${sectionIndex}`} className="font-display text-2xl font-semibold">
+              <section
+                key={section.title}
+                data-snow
+                className="panel p-5 sm:p-7"
+                aria-labelledby={`prepare-section-${sectionIndex}`}
+              >
+                <div className="flex items-baseline gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="font-display text-xl font-semibold leading-none text-blue tabular-nums"
+                  >
+                    {sectionIndex + 1}
+                  </span>
+                  <h2 id={`prepare-section-${sectionIndex}`} className="font-display text-2xl font-semibold leading-tight">
                     {section.title}
                   </h2>
                 </div>
@@ -139,7 +187,7 @@ export default function PreparePage() {
                       <li key={id}>
                         <label
                           htmlFor={`check-${id}`}
-                          className={`flex min-h-[56px] cursor-pointer items-start gap-3.5 rounded-2xl border-2 px-3.5 py-3 transition ${
+                          className={`flex min-h-[56px] cursor-pointer items-start gap-3.5 rounded-[12px] border-2 px-3.5 py-3 transition-[background-color,border-color] duration-150 ${
                             isChecked ? "border-safe/25 bg-safe-soft" : "border-transparent hover:border-line hover:bg-frost"
                           }`}
                         >
@@ -151,7 +199,7 @@ export default function PreparePage() {
                             className="mt-1 h-6 w-6 shrink-0 cursor-pointer rounded"
                           />
                           <span
-                            className={`text-[1rem] leading-7 ${
+                            className={`text-[1.02rem] leading-7 ${
                               isChecked ? "font-semibold text-muted line-through decoration-safe/50" : "text-ink"
                             }`}
                           >
@@ -166,7 +214,7 @@ export default function PreparePage() {
             ))}
           </div>
 
-          <div className="mt-6 flex flex-col gap-5 rounded-[28px] border border-[#c8dcec] bg-[#e8f2fa] p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+          <div data-snow className="panel mt-6 flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
             <div>
               <h2 className="font-display text-2xl font-semibold">Help your street get ready</h2>
               <p className="mt-1.5 max-w-xl leading-7 text-muted">
@@ -174,8 +222,8 @@ export default function PreparePage() {
                 bad weather arrives.
               </p>
             </div>
-            <div className="flex shrink-0 flex-wrap gap-2.5">
-              <button type="button" onClick={reset} disabled={checked.length === 0} className="btn btn-secondary">
+            <div className="no-print flex shrink-0 flex-wrap gap-2.5">
+              <button type="button" onClick={reset} disabled={done === 0} className="btn btn-secondary">
                 <RotateCcw aria-hidden="true" className="h-4 w-4" />
                 Reset ticks
               </button>

@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, ApiError, requireStreetId } from "@/lib/api";
 import { DEMO_JOIN_CODE, createDemoSeed } from "@/lib/demo-seed";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { broadcastStreetRefresh, getSupabaseAdmin } from "@/lib/supabase/server";
 import { findStreetForApi } from "@/lib/supabase/street-lookup";
 
 export const dynamic = "force-dynamic";
 
 /** Restores the sample data on the demo street. Other streets are refused. */
-export async function POST(_request: Request, context: { params: Promise<{ joinCode: string }> }) {
+export async function POST(request: Request, context: { params: Promise<{ joinCode: string }> }) {
   try {
     const { joinCode } = await context.params;
+    enforceRateLimit(request, "write", joinCode);
     const supabase = getSupabaseAdmin();
     const street = await findStreetForApi(supabase, joinCode);
     const streetId = requireStreetId(street);

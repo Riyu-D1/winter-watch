@@ -1,10 +1,12 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type { Household } from "@/lib/types";
+import type { Alert, Household } from "@/lib/types";
 
 export interface HouseholdMapProps {
   households: Household[];
+  /** Active alert, so pins use the same alert-scoped status as the lists. */
+  activeAlert?: Pick<Alert, "startedAt"> | null;
   selectedId?: string | null;
   onSelect?: (householdId: string) => void;
   className?: string;
@@ -16,7 +18,7 @@ const HouseholdMapInner = dynamic(() => import("./HouseholdMapInner").then((modu
     <div
       role="status"
       aria-live="polite"
-      className="grid h-full min-h-[300px] w-full place-items-center bg-[#e3edf5] text-sm font-bold text-muted"
+      className="grid h-full min-h-[300px] w-full place-items-center bg-mist text-sm font-bold text-muted"
     >
       <span className="flex items-center gap-2">
         <span className="skeleton h-5 w-5 rounded-full" />

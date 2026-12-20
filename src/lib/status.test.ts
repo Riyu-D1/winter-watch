@@ -3,8 +3,11 @@ import { buildSnapshot, createDemoSeed } from "./demo-seed";
 import {
   countStatuses,
   formatAlertTitle,
+  formatVisitConflict,
   getActiveAlert,
   getHouseholdState,
+  getVisitConflict,
+  isSafeCheckInBeforeAlert,
   sortHouseholdsForCoordinator,
   sortHouseholdsForVolunteer,
 } from "./status";
@@ -308,5 +311,113 @@ describe("alerts", () => {
     expect(formatAlertTitle("power_cut", "Elm Street (demo)")).toBe("Power cut alert for Elm Street (demo)");
     expect(formatAlertTitle("snow", "Oak Road")).toBe("Snow alert for Oak Road");
     expect(formatAlertTitle("cold_snap", "Oak Road")).toBe("Cold snap alert for Oak Road");
+  });
+});
+
+describe("alert-scoped check-ins", () => {
+  const alert = { startedAt: "2026-12-18T12:00:00Z" };
+
+  it("treats a safe check-in from before the alert as not checked in during it", () => {
+    const household = { checkIn: makeCheckIn("a", "safe", "2026-12-18T11:30:00Z") };
+    expect(getHouseholdState(household)).toBe("safe");
+    expect(getHouseholdState(household, alert)).toBe("not_checked_in");
+    expect(getHouseholdState(household, null)).toBe("safe");
+    expect(isSafeCheckInBeforeAlert(household, alert)).toBe(true);
+  });
+
+  it("counts a safe check-in made after the alert started, and one at the same moment", () => {
+    expect(getHouseholdState({ checkIn: makeCheckIn("a", "safe", "2026-12-18T12:05:00Z") }, alert)).toBe("safe");
+    expect(getHouseholdState({ checkIn: makeCheckIn("a", "safe", "2026-12-18T12:00:00Z") }, alert)).toBe("safe");
+    expect(isSafeCheckInBeforeAlert({ checkIn: makeCheckIn("a", "safe", "2026-12-18T12:05:00Z") }, alert)).toBe(false);
+  });
+
+  it("keeps a help request visible whether it was made before or during the alert", () => {
+    const before = { checkIn: makeCheckIn("a", "needs_help", "2026-12-18T11:30:00Z") };
+    const during = { checkIn: makeCheckIn("a", "needs_help", "2026-12-18T12:30:00Z") };
+    expect(getHouseholdState(before, alert)).toBe("needs_help");
+    expect(getHouseholdState(during, alert)).toBe("needs_help");
+  });
+
+  it("recounts and re-sorts households using the active alert", () => {
+    const households = [
+      home("pre-safe", "Ada Before", { checkIn: makeCheckIn("pre-safe", "safe", "2026-12-18T11:00:00Z") }),
+      home("new-safe", "Ben After", { checkIn: makeCheckIn("new-safe", "safe", "2026-12-18T12:10:00Z") }),
+      home("help", "Cara Help", { checkIn: makeCheckIn("help", "needs_help", "2026-12-18T09:00:00Z") }),
+      home("never", "Dan Never"),
+    ];
+
+    expect(countStatuses(households, alert)).toEqual({ safe: 1, needsHelp: 1, notCheckedIn: 2, total: 4 });
+    // Pre-alert safe homes become unchecked, so they sort alphabetically with the other unchecked homes.
+    expect(sortHouseholdsForCoordinator(households, alert).map((household) => household.id)).toEqual([
+      "help",
+      "pre-safe",
+      "never",
+      "new-safe",
+    ]);
+    // Without an alert the same street has two safe homes and the pre-alert one sorts to the end.
+    expect(countStatuses(households).safe).toBe(2);
+    expect(sortHouseholdsForCoordinator(households).slice(0, 2).map((household) => household.id)).toEqual([
+      "help",
+      "never",
+    ]);
+  });
+
+  it("puts a household that was only safe before the alert back in the volunteer queue", () => {
+    const households = [
+      home("pre-safe", "Ada Before", {
+        priority: true,
+        checkIn: makeCheckIn("pre-safe", "safe", "2026-12-18T11:00:00Z"),
+      }),
+      home("new-safe", "Ben After", { checkIn: makeCheckIn("new-safe", "safe", "2026-12-18T12:10:00Z") }),
+    ];
+    expect(sortHouseholdsForVolunteer(households)).toEqual([]);
+    expect(sortHouseholdsForVolunteer(households, alert).map((household) => household.id)).toEqual(["pre-safe"]);
+  });
+});
+
+describe("visit conflicts", () => {
+  const assignedToSam = { status: "assigned" as const, volunteerName: "Sam" };
+  const visitedBySam = { status: "visited" as const, volunteerName: "Sam" };
+
+  it("returns no conflict when nobody holds the visit", () => {
+    expect(getVisitConflict({ volunteerName: "Alex", status: "assigned" }, null)).toBeNull();
+  });
+
+  it("blocks another volunteer from taking an assigned visit and says who has it", () => {
+    const conflict = getVisitConflict({ volunteerName: "Alex", status: "assigned" }, assignedToSam);
+    expect(conflict).toEqual({ kind: "taken", heldBy: "Sam", heldStatus: "assigned" });
+    expect(formatVisitConflict(conflict!, "Grace Lin")).toBe(
+      "Sam is already visiting Grace Lin. Ask the coordinator to reassign it if you can help.",
+    );
+  });
+
+  it("lets the volunteer who holds the visit take or complete it", () => {
+    expect(getVisitConflict({ volunteerName: "Sam", status: "assigned" }, assignedToSam)).toBeNull();
+    expect(getVisitConflict({ volunteerName: "  sam ", status: "visited" }, assignedToSam)).toBeNull();
+    expect(getVisitConflict({ volunteerName: "Sam", status: "visited" }, visitedBySam)).toBeNull();
+  });
+
+  it("blocks taking a visit that has already been marked visited", () => {
+    const conflict = getVisitConflict({ volunteerName: "Alex", status: "assigned" }, visitedBySam);
+    expect(conflict?.kind).toBe("already_visited");
+    expect(formatVisitConflict(conflict!, "Grace Lin")).toMatch(/already been marked as visited/i);
+  });
+
+  it("does not let a different volunteer complete someone else's visit", () => {
+    const conflict = getVisitConflict({ volunteerName: "Alex", status: "visited" }, assignedToSam);
+    expect(conflict).toEqual({ kind: "taken", heldBy: "Sam", heldStatus: "assigned" });
+  });
+
+  it("lets a verified coordinator reassign or complete any visit", () => {
+    expect(
+      getVisitConflict({ volunteerName: "Alex", status: "assigned", assignedByCoordinator: true }, assignedToSam),
+    ).toBeNull();
+    expect(
+      getVisitConflict({ volunteerName: "Coordinator", status: "visited", assignedByCoordinator: true }, visitedBySam),
+    ).toBeNull();
+    // The coordinator flag does not override the visited guard when taking a new volunteer.
+    expect(
+      getVisitConflict({ volunteerName: "Alex", status: "assigned", assignedByCoordinator: true }, visitedBySam)?.kind,
+    ).toBe("already_visited");
   });
 });
