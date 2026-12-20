@@ -68,7 +68,7 @@ export function HeroStreetScene() {
   return (
     <div
       data-snow
-      className="relative overflow-hidden rounded-[22px] border border-white/15 bg-navy p-3 text-white sm:p-4"
+      className="relative overflow-hidden rounded-[22px] border border-[#1d3e61] bg-navy p-3 text-white shadow-[0_12px_34px_rgba(15,39,64,0.22)] sm:p-4"
     >
       <div className="flex items-center justify-between gap-3 px-1 pb-3 pt-0.5">
         <div>
@@ -85,7 +85,7 @@ export function HeroStreetScene() {
         <HeroStreetIllustration className="absolute inset-0 h-full w-full" />
         {Scene ? <Scene onFail={handleFail} /> : null}
 
-        <div className="pointer-events-none absolute left-3 top-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-[10px] border border-amber/60 bg-amber-soft px-3 py-1.5 text-[13px] font-bold leading-5 text-ink">
+        <div className="pointer-events-none absolute left-3 top-3 inline-flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-[10px] border border-[#d9971e] bg-amber-soft px-3 py-1.5 text-[13px] font-bold leading-5 text-ink shadow-[0_2px_8px_rgba(15,39,64,0.2)]">
           <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-ink text-amber" aria-hidden="true">
             <svg viewBox="0 0 24 24" className="h-3 w-3" fill="currentColor">
               <path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z" />
@@ -94,7 +94,7 @@ export function HeroStreetScene() {
           Power cut alert for Elm Street (demo)
         </div>
 
-        <div className="absolute bottom-3 right-3 hidden items-center gap-2.5 rounded-[12px] bg-paper px-3.5 py-2.5 text-ink sm:flex">
+        <div className="absolute bottom-3 right-3 hidden items-center gap-2.5 rounded-[12px] border border-[#c7d3de] bg-paper px-3.5 py-2.5 text-ink shadow-[0_4px_14px_rgba(15,39,64,0.22)] sm:flex">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-help text-sm font-extrabold text-white" aria-hidden="true">
             !
           </span>

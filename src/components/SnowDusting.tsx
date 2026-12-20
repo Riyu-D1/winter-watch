@@ -1,419 +1,793 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 
 /**
- * Reactive snow dusting.
+ * Physically simulated snow dusting on a document-sized `absolute` canvas.
  *
- * A single fixed, viewport-sized canvas sits above the page with
- * `pointer-events: none`, so nothing is blocked. It draws a thin ridge of snow
- * on the top edge of every element marked `data-snow`, and brushes it off when
- * the pointer passes over that edge. Brushed snow falls as a few flakes and
- * slowly settles back a while later.
+ * Why document-sized `position: absolute` instead of `position: fixed`?
+ * A fixed canvas repaints in viewport space and lags behind momentum/compositor
+ * scrolling, making snow visibly slide off card borders. Sitting in document
+ * coordinates (`position: absolute; top: 0; left: 0`) locks every snow ridge
+ * pixel-for-pixel to its card edge at every scroll speed, and naturally scrolls
+ * beneath the `z-50` sticky header.
  *
- * - Never covers text: the ridge is ~2–4px tall and sits on the top border.
- * - Reduced motion: static ridge, no falling flakes, no brushing, no loop.
- * - The draw loop only runs while flakes are in the air.
+ * Physics:
+ * - Each `[data-snow]` element gets a 1D heightmap ridge (4px cells) with
+ *   natural multi-octave drift heights (5–10px peaks, soft corner tapers).
+ * - Angle-of-repose relaxation transfers excess snow downhill between adjacent
+ *   cells so brushed gaps slump naturally instead of leaving hard notches.
+ * - Ambient falling flakes experience gravity, air drag, oscillating wind and
+ *   sinusoidal turbulence, and actually deposit volume into heightmaps on impact.
+ * - Pointer movement brushes snow off edges into real falling particles that
+ *   inherit pointer velocity, scatter, fall under gravity, and can settle on
+ *   lower `[data-snow]` elements.
+ * - Brushed cells slowly replenish back toward their natural drift profile.
+ * - Reduced motion draws one crisp static pass with no loop or brush listeners.
  */
 
-const BRUSH_RADIUS = 26;
-const REGROW_AFTER_MS = 9000;
-const REGROW_SPREAD_MS = 3500;
+const CELL_WIDTH = 4;
+const CORNER_INSET = 18;
 const MAX_DPR = 1.5;
-const PARTICLE_SPACING = 8;
-const CORNER_INSET = 22;
+const MAX_CANVAS_PIXELS = 8192;
 
-interface SnowParticle {
-  /** 0..1 position along the straight part of the top edge. */
-  offset: number;
-  /** Height factor for this lump of snow. */
-  bump: number;
-  /** 1 = settled, 0 = brushed off. */
-  depth: number;
-  /** When the particle was brushed off, or null while settled. */
-  goneAt: number | null;
-}
+const MIN_RIDGE = 3.2;
+const MAX_RIDGE = 10.2;
+const MAX_SLOPE_PER_CELL = 1.25;
+const RELAX_RATE = 0.22;
 
-interface SnowTarget {
+const BRUSH_RADIUS = 30;
+const BRUSH_BAND_ABOVE = 16;
+const BRUSH_BAND_BELOW = 20;
+
+const REGROW_DELAY_MS = 3200;
+const REGROW_SPEED = 0.72; // px per second once regrowth starts
+
+const GRAVITY = 560; // px/s² for brushed clumps
+const MAX_DISPLACED = 220;
+const VIEWPORT_BUFFER = 260;
+
+interface SnowSurface {
   el: HTMLElement;
-  rect: DOMRect;
-  inset: number;
-  particles: SnowParticle[];
+  /** Document-space straight-edge bounds (after corner inset). */
+  x0: number;
+  x1: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: Float32Array;
+  rest: Float32Array;
+  /** Timestamp when each cell was last disturbed by the pointer. */
+  disturbedAt: Float64Array;
   seed: number;
+  sparkleIndices: number[];
 }
 
-interface Flake {
+interface FallingFlake {
   x: number;
   y: number;
   vx: number;
   vy: number;
-  r: number;
-  born: number;
-  ttl: number;
+  radius: number;
+  mass: number;
+  phase: number;
+  freq: number;
+  alpha: number;
+  /** True for snow brushed off a card (heavier, faster, can settle on lower cards). */
+  displaced: boolean;
+  life: number;
+  maxLife: number;
 }
 
-function seededRandom(seed: number) {
-  let value = (seed * 2654435761) >>> 0;
+function makeRandom(seed: number) {
+  let state = (seed * 2654435761 + 1013904223) >>> 0;
   return () => {
-    value = (value * 1664525 + 1013904223) >>> 0;
-    return value / 4294967296;
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
   };
+}
+
+function buildRestProfile(count: number, seed: number): { rest: Float32Array; sparkleIndices: number[] } {
+  const rnd = makeRandom(seed);
+  const rest = new Float32Array(count);
+  const phase1 = rnd() * Math.PI * 2;
+  const phase2 = rnd() * Math.PI * 2;
+  const phase3 = rnd() * Math.PI * 2;
+  const freq1 = 2.1 + rnd() * 1.4;
+  const freq2 = 5.0 + rnd() * 2.5;
+  const windBias = (rnd() - 0.5) * 0.35;
+  const baseScale = 0.78 + rnd() * 0.34;
+  const sparkleIndices: number[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const t = count <= 1 ? 0.5 : i / (count - 1);
+    // Smooth cosine taper over the outer 12% so snow melts naturally into rounded corners.
+    const edgeDist = Math.min(t, 1 - t);
+    const taper = edgeDist >= 0.1 ? 1 : Math.sin((edgeDist / 0.1) * (Math.PI / 2));
+
+    // Multi-octave drift waves for organic fluffy lumps (5–10px peaks).
+    const wave1 = Math.sin(t * Math.PI * freq1 + phase1) * 0.5 + 0.5;
+    const wave2 = Math.sin(t * Math.PI * freq2 + phase2) * 0.5 + 0.5;
+    const wave3 = Math.sin(t * Math.PI * 11 + phase3) * 0.5 + 0.5;
+    const bias = 1 + windBias * (t - 0.5);
+
+    const raw = (MIN_RIDGE + (wave1 * 3.8 + wave2 * 2.1 + wave3 * 0.9)) * baseScale * bias;
+    rest[i] = Math.min(MAX_RIDGE, Math.max(0.8, raw)) * taper;
+
+    if (t > 0.12 && t < 0.88 && rnd() < 0.045) {
+      sparkleIndices.push(i);
+    }
+  }
+
+  return { rest, sparkleIndices };
 }
 
 export function SnowDusting() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pathname = usePathname();
 
   useEffect(() => {
     const canvasNode = canvasRef.current;
     if (!canvasNode) return;
     const drawing = canvasNode.getContext("2d");
     if (!drawing) return;
-    // Non-null aliases, so the nested draw functions keep the narrowed types.
     const canvas: HTMLCanvasElement = canvasNode;
     const ctx: CanvasRenderingContext2D = drawing;
 
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     let reduceMotion = motionQuery.matches;
 
-    let width = 0;
-    let height = 0;
-    /** Bottom edge of the sticky header. Edges hidden behind it are not drawn. */
-    let topGuard = 0;
-    let elements: HTMLElement[] = [];
-    let targets: SnowTarget[] = [];
-    let flakes: Flake[] = [];
-    let seedCounter = 0;
-    let loopRaf = 0;
-    let drawRaf = 0;
-    let running = false;
-    let lastFrame = 0;
-    let regrowTimer = 0;
+    let docW = 0;
+    let docH = 0;
+    let renderH = 0;
+    let dpr = 1;
+    let surfaces: SnowSurface[] = [];
+    let ambientFlakes: FallingFlake[] = [];
+    let displacedFlakes: FallingFlake[] = [];
+    let seedCounter = 1;
+
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+    let hasPointer = false;
+
+    let rafId = 0;
+    let resizeRaf = 0;
+    let lastTime = 0;
+    let elapsed = 0;
     let disposed = false;
+    let running = false;
 
-    function makeParticles(count: number, seed: number, previous: SnowParticle[] = []): SnowParticle[] {
-      const rnd = seededRandom(seed);
-      return Array.from({ length: count }, (_, index) => {
-        const bump = 2.2 + rnd() * 4.2;
-        const old = previous[index];
-        return old
-          ? { ...old, offset: index / Math.max(count - 1, 1), bump: old.bump || bump }
-          : { offset: index / Math.max(count - 1, 1), bump, depth: 1, goneAt: null };
-      });
-    }
+    /* ---------- Geometry & document sizing ---------- */
 
-    function collectElements() {
-      const occluder = document.querySelector<HTMLElement>("[data-snow-occluder]");
-      topGuard = 0; void occluder;
-      elements = Array.from(document.querySelectorAll<HTMLElement>("[data-snow]"));
-      const nextTargets: SnowTarget[] = [];
-      for (const el of elements) {
-        const r0 = el.getBoundingClientRect();
-        const rect = new DOMRect(r0.left + window.scrollX, r0.top + window.scrollY, r0.width, r0.height);
-        if (rect.width < 40) continue;
-        const existing = targets.find((target) => target.el === el);
-        const inset = Math.min(CORNER_INSET, rect.width * 0.25);
-        const straight = Math.max(0, rect.width - inset * 2 - 8);
-        const count = Math.max(2, Math.floor(straight / PARTICLE_SPACING) + 1);
-        const seed = existing?.seed ?? (seedCounter += 1) * 7919 + 13;
-        const particles =
-          existing && existing.particles.length === count
-            ? existing.particles
-            : makeParticles(count, seed, existing?.particles);
-        nextTargets.push({ el, rect, inset, particles, seed });
+    function measureDocument() {
+      const root = document.documentElement;
+      const body = document.body;
+      const nextW = Math.max(1, root.clientWidth);
+      const nextH = Math.max(
+        1,
+        Math.ceil(Math.max(root.scrollHeight, body.scrollHeight, root.clientHeight, window.innerHeight)),
+      );
+
+      // Keep canvas backing store within safe GPU texture limits on very tall pages.
+      const baseDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+      const nextDpr = Math.max(1, Math.min(baseDpr, MAX_CANVAS_PIXELS / Math.max(nextH, 1)));
+      const nextRenderH = Math.min(nextH, Math.floor(MAX_CANVAS_PIXELS / nextDpr));
+
+      const changed = nextW !== docW || nextRenderH !== renderH || Math.abs(nextDpr - dpr) > 0.01;
+      docW = nextW;
+      docH = nextH;
+      renderH = nextRenderH;
+      dpr = nextDpr;
+
+      if (changed) {
+        canvas.style.width = `${docW}px`;
+        canvas.style.height = `${renderH}px`;
+        canvas.width = Math.max(1, Math.round(docW * dpr));
+        canvas.height = Math.max(1, Math.round(renderH * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
-      targets = nextTargets;
+      return changed;
     }
 
-    function refreshRects() {
-      for (const target of targets) {
-        const r = target.el.getBoundingClientRect();
-        target.rect = new DOMRect(r.left + window.scrollX, r.top + window.scrollY, r.width, r.height);
+    function collectSurfaces() {
+      const scrollX = window.scrollX;
+      const scrollY = window.scrollY;
+      const nodes = Array.from(document.querySelectorAll<HTMLElement>("[data-snow]"));
+      const previousByEl = new Map<HTMLElement, SnowSurface>();
+      for (const surface of surfaces) previousByEl.set(surface.el, surface);
+
+      const next: SnowSurface[] = [];
+      for (const el of nodes) {
+        // Never attach document-space snow to a sticky/fixed element or its children.
+        if (el.closest("[data-snow-occluder]")) continue;
+
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 48 || rect.height < 24) continue;
+        // Skip hidden / collapsed elements.
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+
+        const radius = parseFloat(style.borderTopLeftRadius) || 0;
+        const inset = Math.min(CORNER_INSET, Math.max(8, radius * 0.65), rect.width * 0.16);
+        const x0 = rect.left + scrollX + inset;
+        const x1 = rect.right + scrollX - inset;
+        const width = x1 - x0;
+        if (width < 20) continue;
+
+        const top = rect.top + scrollY;
+        const bottom = rect.bottom + scrollY;
+        const count = Math.max(6, Math.floor(width / CELL_WIDTH) + 1);
+
+        const prev = previousByEl.get(el);
+        if (prev && prev.height.length === count) {
+          prev.x0 = x0;
+          prev.x1 = x1;
+          prev.top = top;
+          prev.bottom = bottom;
+          prev.width = width;
+          next.push(prev);
+        } else {
+          const seed = prev?.seed ?? (seedCounter += 1) * 7919 + 31;
+          const { rest, sparkleIndices } = buildRestProfile(count, seed);
+          const height = new Float32Array(rest);
+          const disturbedAt = new Float64Array(count);
+          next.push({ el, x0, x1, top, bottom, width, height, rest, disturbedAt, seed, sparkleIndices });
+        }
+      }
+
+      // Sort top-to-bottom so collision checks are predictable.
+      next.sort((a, b) => a.top - b.top);
+      surfaces = next;
+    }
+
+    function refreshSurfacePositions() {
+      const scrollX = window.scrollX;
+      const scrollY = window.scrollY;
+      for (const surface of surfaces) {
+        const rect = surface.el.getBoundingClientRect();
+        const radius = parseFloat(window.getComputedStyle(surface.el).borderTopLeftRadius) || 0;
+        const inset = Math.min(CORNER_INSET, Math.max(8, radius * 0.65), rect.width * 0.16);
+        surface.x0 = rect.left + scrollX + inset;
+        surface.x1 = rect.right + scrollX - inset;
+        surface.width = surface.x1 - surface.x0;
+        surface.top = rect.top + scrollY;
+        surface.bottom = rect.bottom + scrollY;
       }
     }
 
-    function resizeCanvas() {
-      width = document.documentElement.clientWidth;
-      height = Math.max(document.documentElement.scrollHeight, window.innerHeight);
-      canvas.style.height = `${height}px`;
-      const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-      canvas.width = Math.max(1, Math.round(width * dpr));
-      canvas.height = Math.max(1, Math.round(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    /* ---------- Ambient snowfall seeding ---------- */
+
+    function spawnAmbientFlake(randomY: boolean): FallingFlake {
+      const vw = Math.max(320, docW);
+      const viewTop = window.scrollY;
+      const viewH = window.innerHeight;
+      const radius = 1.2 + Math.random() * 2.4;
+      const mass = 0.65 + (radius - 1.2) * 0.55;
+      return {
+        x: Math.random() * vw,
+        y: randomY ? viewTop - 60 + Math.random() * (viewH + 100) : viewTop - 20 - Math.random() * 80,
+        vx: (Math.random() - 0.5) * 14,
+        vy: 34 + mass * 34 + Math.random() * 16,
+        radius,
+        mass,
+        phase: Math.random() * Math.PI * 2,
+        freq: 0.9 + Math.random() * 1.4,
+        alpha: 0.62 + Math.random() * 0.34,
+        displaced: false,
+        life: 0,
+        maxLife: 18,
+      };
+    }
+
+    function seedAmbientFlakes() {
+      const targetCount = docW < 640 ? 28 : 48;
+      ambientFlakes = [];
+      for (let i = 0; i < targetCount; i += 1) {
+        ambientFlakes.push(spawnAmbientFlake(true));
+      }
+    }
+
+    /* ---------- Heightmap physics ---------- */
+
+    function depositSnow(surface: SnowSurface, docX: number, amount: number) {
+      const count = surface.height.length;
+      if (count < 2) return;
+      const u = (docX - surface.x0) / surface.width;
+      const idx = Math.round(u * (count - 1));
+      const kernel: [number, number][] = [
+        [-1, 0.25],
+        [0, 0.55],
+        [1, 0.25],
+      ];
+      for (const [offset, weight] of kernel) {
+        const k = idx + offset;
+        if (k < 0 || k >= count) continue;
+        // Never pile taller than MAX_RIDGE + small mound headroom, and keep tapered ends gentle.
+        const maxAtCell = Math.max(surface.rest[k] * 1.35, Math.min(MAX_RIDGE + 2.5, surface.rest[k] + 2.5));
+        surface.height[k] = Math.min(maxAtCell, surface.height[k] + amount * weight);
+      }
+    }
+
+    function stepSurfacePhysics(surface: SnowSurface, dt: number, now: number) {
+      const h = surface.height;
+      const rest = surface.rest;
+      const disturbed = surface.disturbedAt;
+      const n = h.length;
+
+      // 1) Gentle snowfall regrowth back toward natural resting drift profile.
+      for (let i = 0; i < n; i += 1) {
+        if (h[i] < rest[i]) {
+          const since = now - disturbed[i];
+          if (since > REGROW_DELAY_MS) {
+            const ramp = Math.min(1, (since - REGROW_DELAY_MS) / 2500);
+            h[i] = Math.min(rest[i], h[i] + REGROW_SPEED * ramp * dt);
+          }
+        } else if (h[i] > rest[i] * 1.04) {
+          // Very slight settling / compaction of fresh mounds over time.
+          h[i] = Math.max(rest[i], h[i] - 0.12 * dt);
+        }
+      }
+
+      // 2) Angle-of-repose relaxation (snow slides downhill into adjacent cells).
+      // Alternating sweep direction avoids directional bias.
+      const forward = Math.floor(elapsed * 30) % 2 === 0;
+      if (forward) {
+        for (let i = 0; i < n - 1; i += 1) {
+          const diff = h[i] - h[i + 1];
+          if (Math.abs(diff) > MAX_SLOPE_PER_CELL) {
+            const transfer = (diff - Math.sign(diff) * MAX_SLOPE_PER_CELL) * RELAX_RATE;
+            h[i] -= transfer;
+            h[i + 1] += transfer;
+          }
+        }
+      } else {
+        for (let i = n - 2; i >= 0; i -= 1) {
+          const diff = h[i] - h[i + 1];
+          if (Math.abs(diff) > MAX_SLOPE_PER_CELL) {
+            const transfer = (diff - Math.sign(diff) * MAX_SLOPE_PER_CELL) * RELAX_RATE;
+            h[i] -= transfer;
+            h[i + 1] += transfer;
+          }
+        }
+      }
+    }
+
+    /* ---------- Pointer brush ---------- */
+
+    function brush(docX: number, docY: number, velX: number, velY: number) {
+      if (reduceMotion || disposed) return;
+      const now = performance.now();
+
+      for (const surface of surfaces) {
+        if (docY < surface.top - BRUSH_BAND_ABOVE || docY > surface.top + BRUSH_BAND_BELOW) continue;
+        if (docX < surface.x0 - BRUSH_RADIUS || docX > surface.x1 + BRUSH_RADIUS) continue;
+
+        const h = surface.height;
+        const n = h.length;
+        const speed = Math.hypot(velX, velY);
+        const strength = Math.min(1, 0.35 + speed / 600);
+
+        for (let i = 0; i < n; i += 1) {
+          const px = surface.x0 + (i / (n - 1)) * surface.width;
+          const dist = Math.abs(px - docX);
+          if (dist > BRUSH_RADIUS || h[i] < 0.35) continue;
+
+          const falloff = 1 - dist / BRUSH_RADIUS;
+          const smooth = falloff * falloff * (3 - 2 * falloff);
+          const removed = Math.min(h[i], h[i] * smooth * (0.48 + 0.42 * strength));
+          if (removed < 0.12) continue;
+
+          h[i] -= removed;
+          surface.disturbedAt[i] = now;
+
+          // Emit real falling snow particles proportional to removed volume.
+          if (displacedFlakes.length < MAX_DISPLACED && Math.random() < Math.min(0.85, removed * 0.28 + 0.12)) {
+            const spawnCount = removed > 2.2 ? 2 : 1;
+            for (let s = 0; s < spawnCount; s += 1) {
+              if (displacedFlakes.length >= MAX_DISPLACED) break;
+              const radius = 1.4 + Math.random() * 2.2;
+              displacedFlakes.push({
+                x: px + (Math.random() - 0.5) * 6,
+                y: surface.top - h[i] - 1,
+                vx: Math.max(-220, Math.min(220, velX * 0.38)) + (px - docX) * 2.4 + (Math.random() - 0.5) * 48,
+                vy: Math.min(40, velY * 0.18) - (42 + Math.random() * 72),
+                radius,
+                mass: 0.7 + radius * 0.3,
+                phase: Math.random() * Math.PI * 2,
+                freq: 1.5 + Math.random() * 1.5,
+                alpha: 0.94,
+                displaced: true,
+                life: 0,
+                maxLife: 2.2 + Math.random() * 1.1,
+              });
+            }
+          }
+        }
+      }
     }
 
     /* ---------- Drawing ---------- */
 
-    function draw(now: number) {
-      ctx.clearRect(0, 0, width, height);
+    function drawSurface(surface: SnowSurface) {
+      const { x0, x1, top, width, height: h, sparkleIndices } = surface;
+      const n = h.length;
+      if (n < 2 || top > renderH + 16 || top < -30) return;
 
-      for (const target of targets) {
-        const top = target.rect.top;
-        // Off-screen, or tucked behind the sticky header: nothing to draw.
-        if (target.rect.bottom < -8 || top > height + 8 || top < topGuard) continue;
-        const x0 = target.rect.left + target.inset;
-        const x1 = target.rect.right - target.inset;
-        if (x1 - x0 < 8) continue;
-
-        const baseY = top + 3;
-        ctx.beginPath();
-        ctx.moveTo(x0, baseY);
-        ctx.lineTo(x0, top - 0.3);
-        let prevX = x0;
-        for (const particle of target.particles) {
-          const px = x0 + (x1 - x0) * particle.offset;
-          // depth 0 leaves the edge almost clear; depth 1 gives a lump 1.7–4.1px tall.
-          const peak = top - particle.depth * (1.6 + particle.bump);
-          ctx.quadraticCurveTo((prevX + px) / 2, peak, px, peak);
-          prevX = px;
-        }
-        ctx.lineTo(x1, top - 0.3);
-        ctx.lineTo(x1, baseY);
-        ctx.closePath();
-
-        const gradient = ctx.createLinearGradient(0, top - 9, 0, baseY);
-        gradient.addColorStop(0, "rgba(255,255,255,0.98)");
-        gradient.addColorStop(0.55, "rgba(244,249,253,0.96)");
-        gradient.addColorStop(1, "rgba(204,221,238,0.95)");
-        ctx.fillStyle = gradient;
-        ctx.fill();
-
-        // A soft cool edge underneath, so the snow still reads on warm paper-white cards.
-        ctx.fillStyle = "rgba(19,41,61,0.22)";
-        ctx.fillRect(x0, baseY, x1 - x0, 2);
+      // Check if there is any snow left on this surface to avoid empty paths.
+      let maxH = 0;
+      for (let i = 0; i < n; i += 1) {
+        if (h[i] > maxH) maxH = h[i];
       }
+      if (maxH < 0.25) return;
 
-      for (const flake of flakes) {
-        const progress = Math.min(1, (now - flake.born) / flake.ttl);
-        ctx.globalAlpha = 0.95 * (1 - progress * progress);
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(flake.x, flake.y, flake.r * (1 - progress * 0.35), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 0.5 * (1 - progress);
-        ctx.strokeStyle = "#b9cee2";
-        ctx.lineWidth = 1;
-        ctx.stroke();
+      const step = width / (n - 1);
+      const baseY = top + 2.2;
+
+      // 1) Soft contact shadow underneath so the ridge sits firmly on white or dark cards.
+      ctx.beginPath();
+      ctx.moveTo(x0, baseY + 1);
+      for (let i = 0; i < n; i += 1) {
+        const px = x0 + i * step;
+        const depth = Math.min(2.6, h[i] * 0.42);
+        ctx.lineTo(px, baseY + depth);
+      }
+      ctx.lineTo(x1, baseY + 1);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(15, 39, 64, 0.16)";
+      ctx.fill();
+
+      // 2) Main sculpted snow silhouette using smooth quadratic segments.
+      ctx.beginPath();
+      ctx.moveTo(x0, baseY);
+      ctx.lineTo(x0, top - h[0]);
+      for (let i = 0; i < n - 1; i += 1) {
+        const xCurr = x0 + i * step;
+        const yCurr = top - h[i];
+        const xNext = x0 + (i + 1) * step;
+        const yNext = top - h[i + 1];
+        const midX = (xCurr + xNext) * 0.5;
+        const midY = (yCurr + yNext) * 0.5;
+        ctx.quadraticCurveTo(xCurr, yCurr, midX, midY);
+      }
+      ctx.lineTo(x1, top - h[n - 1]);
+      ctx.lineTo(x1, baseY);
+      ctx.closePath();
+
+      // Strong cool-blue underside shadow gives real fluffy volume on paper-white cards.
+      const grad = ctx.createLinearGradient(0, top - maxH - 1, 0, baseY);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.45, "#f0f6fc");
+      grad.addColorStop(0.82, "#d0e0ef");
+      grad.addColorStop(1, "#adc4da");
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // 3) Crisp crest outline so the snow edge reads cleanly against #e8edf1 frost sky.
+      ctx.beginPath();
+      ctx.moveTo(x0, top - h[0]);
+      for (let i = 0; i < n - 1; i += 1) {
+        const xCurr = x0 + i * step;
+        const yCurr = top - h[i];
+        const xNext = x0 + (i + 1) * step;
+        const yNext = top - h[i + 1];
+        const midX = (xCurr + xNext) * 0.5;
+        const midY = (yCurr + yNext) * 0.5;
+        ctx.quadraticCurveTo(xCurr, yCurr, midX, midY);
+      }
+      ctx.lineTo(x1, top - h[n - 1]);
+      ctx.strokeStyle = "rgba(116, 146, 174, 0.72)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // 4) Bright inner top highlight catching the dusk sky.
+      ctx.beginPath();
+      for (let i = 1; i < n - 2; i += 1) {
+        if (h[i] < 1.8) continue;
+        const xCurr = x0 + i * step;
+        const yCurr = top - h[i] + 1.3;
+        if (i === 1 || h[i - 1] < 1.8) ctx.moveTo(xCurr, yCurr);
+        else ctx.lineTo(xCurr, yCurr);
+      }
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // 5) Subtle crystal sparkles along undisturbed crests.
+      ctx.fillStyle = "#ffffff";
+      for (const idx of sparkleIndices) {
+        if (idx >= n || h[idx] < 3) continue;
+        const twinkle = reduceMotion ? 0.85 : 0.45 + 0.55 * (Math.sin(elapsed * 2.2 + idx * 1.7 + surface.seed) * 0.5 + 0.5);
+        if (twinkle < 0.78) continue;
+        const sx = x0 + idx * step;
+        const sy = top - h[idx] + 1.8;
+        ctx.globalAlpha = twinkle * 0.9;
+        ctx.fillRect(sx - 1, sy - 1, 2, 2);
       }
       ctx.globalAlpha = 1;
     }
 
-    /* ---------- Falling flakes after a brush ---------- */
+    function drawFlake(flake: FallingFlake) {
+      if (flake.y < -12 || flake.y > renderH + 12) return;
+      const lifeFade = flake.displaced ? Math.max(0, 1 - flake.life / flake.maxLife) : 1;
+      const alpha = flake.alpha * lifeFade;
+      if (alpha < 0.04) return;
 
-    function frame(now: number) {
-      loopRaf = 0;
-      const dt = Math.min(Math.max(now - lastFrame, 0) / 1000, 0.05);
-      lastFrame = now;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
+      ctx.fill();
 
-      const alive: Flake[] = [];
-      for (const flake of flakes) {
-        if (now - flake.born >= flake.ttl) continue;
-        flake.vy += 900 * dt;
+      // Subtle icy rim makes white flakes visible over light frost backgrounds.
+      if (flake.radius >= 1.5) {
+        ctx.globalAlpha = alpha * 0.48;
+        ctx.strokeStyle = "#8eaec9";
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+    }
+
+    function drawFullStatic() {
+      ctx.clearRect(0, 0, docW, renderH);
+      for (const surface of surfaces) {
+        drawSurface(surface);
+      }
+    }
+
+    /* ---------- Simulation loop ---------- */
+
+    function updateFlakes(dt: number, viewTop: number, viewBottom: number) {
+      // Dynamic wind field: slow breeze + gentle gusts.
+      const wind = Math.sin(elapsed * 0.35) * 18 + Math.sin(elapsed * 1.07 + 1.3) * 8;
+
+      // Ambient falling snowflakes
+      for (let i = 0; i < ambientFlakes.length; i += 1) {
+        const flake = ambientFlakes[i];
+        const prevY = flake.y;
+        const turbX = Math.sin(elapsed * flake.freq + flake.phase) * 20;
+        const targetVx = wind + turbX;
+        flake.vx += (targetVx - flake.vx) * Math.min(1, dt * 2.2);
         flake.x += flake.vx * dt;
         flake.y += flake.vy * dt;
-        alive.push(flake);
+
+        // Horizontal wrap
+        if (flake.x < -12) flake.x += docW + 24;
+        else if (flake.x > docW + 12) flake.x -= docW + 24;
+
+        // Collision with snow surface top edges (real accumulation!)
+        let landed = false;
+        for (const surface of surfaces) {
+          if (flake.x < surface.x0 || flake.x > surface.x1) continue;
+          const surfaceY = surface.top - 3;
+          if (prevY <= surfaceY && flake.y >= surfaceY) {
+            depositSnow(surface, flake.x, 0.22 + flake.radius * 0.09);
+            landed = true;
+            break;
+          }
+        }
+
+        if (landed || flake.y > viewBottom + 90 || flake.y < viewTop - 160) {
+          ambientFlakes[i] = spawnAmbientFlake(false);
+        }
       }
-      flakes = alive;
 
-      refreshRects();
-      draw(now);
+      // Displaced snow particles (from pointer brush)
+      const alive: FallingFlake[] = [];
+      for (const flake of displacedFlakes) {
+        const prevY = flake.y;
+        flake.life += dt;
+        if (flake.life >= flake.maxLife) continue;
 
-      if (flakes.length > 0) loopRaf = window.requestAnimationFrame(frame);
-      else running = false;
+        flake.vy += GRAVITY * dt;
+        flake.vx += (wind * 0.45 - flake.vx * 1.65) * dt;
+        flake.x += flake.vx * dt;
+        flake.y += flake.vy * dt;
+
+        // Allow brushed snow clumps to land and pile on LOWER cards!
+        let settled = false;
+        if (flake.vy > 0) {
+          for (const surface of surfaces) {
+            if (flake.x < surface.x0 || flake.x > surface.x1) continue;
+            const impactY = surface.top - 2;
+            if (prevY <= impactY && flake.y >= impactY && flake.life > 0.08) {
+              depositSnow(surface, flake.x, 0.35 + flake.radius * 0.14);
+              settled = true;
+              break;
+            }
+          }
+        }
+
+        if (!settled && flake.y < renderH + 40) {
+          alive.push(flake);
+        }
+      }
+      displacedFlakes = alive;
     }
 
-    function ensureLoop() {
-      if (running || reduceMotion || disposed) return;
+    function frame(now: number) {
+      rafId = 0;
+      if (disposed || !running) return;
+      rafId = window.requestAnimationFrame(frame);
+
+      const dt = lastTime ? Math.min(Math.max(now - lastTime, 0) / 1000, 0.05) : 0.016;
+      lastTime = now;
+      elapsed += dt;
+
+      const viewTop = window.scrollY;
+      const viewBottom = viewTop + window.innerHeight;
+      const bandTop = Math.max(0, viewTop - VIEWPORT_BUFFER);
+      const bandBottom = Math.min(renderH, viewBottom + VIEWPORT_BUFFER);
+
+      updateFlakes(dt, viewTop, viewBottom);
+
+      for (const surface of surfaces) {
+        // Always relax/regrow visible surfaces; off-screen surfaces update smoothly when scrolled back.
+        if (surface.top >= bandTop - 40 && surface.top <= bandBottom + 40) {
+          stepSurfacePhysics(surface, dt, now);
+        }
+      }
+
+      // Redraw only the viewport band (+/- buffer) on the document-sized canvas.
+      // Because the canvas is `position: absolute`, snow outside this band stays
+      // crisp and pixel-locked to its card borders during fast scrolling.
+      ctx.save();
+      ctx.clearRect(0, bandTop, docW, Math.max(0, bandBottom - bandTop));
+      ctx.beginPath();
+      ctx.rect(0, bandTop, docW, Math.max(0, bandBottom - bandTop));
+      ctx.clip();
+
+      for (const surface of surfaces) {
+        if (surface.top > bandBottom + 24 || surface.top < bandTop - 24) continue;
+        drawSurface(surface);
+      }
+      for (const flake of ambientFlakes) {
+        drawFlake(flake);
+      }
+      for (const flake of displacedFlakes) {
+        drawFlake(flake);
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    function start() {
+      if (running || disposed || reduceMotion || document.hidden) return;
       running = true;
-      lastFrame = performance.now();
-      loopRaf = window.requestAnimationFrame(frame);
+      lastTime = 0;
+      rafId = window.requestAnimationFrame(frame);
     }
 
-    function stopLoop() {
+    function stop() {
       running = false;
-      if (loopRaf) window.cancelAnimationFrame(loopRaf);
-      loopRaf = 0;
-      flakes = [];
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
     }
 
-    /** One-off redraw after scroll, resize or late layout changes. */
-    function requestDraw() {
-      if (reduceMotion) {
-        if (drawRaf) return;
-        drawRaf = window.requestAnimationFrame(() => {
-          drawRaf = 0;
-          collectElements();
-          draw(performance.now());
-        });
-        return;
+    /* ---------- Sync helpers ---------- */
+
+    function resync(reseedFlakes = false) {
+      if (disposed) return;
+      const sizeChanged = measureDocument();
+      collectSurfaces();
+      if (reseedFlakes || (sizeChanged && ambientFlakes.length === 0)) {
+        seedAmbientFlakes();
       }
-      if (running || drawRaf) return;
-      drawRaf = window.requestAnimationFrame(() => {
-        drawRaf = 0;
-        if (!running) {
-          collectElements();
-          draw(performance.now());
-        }
+      drawFullStatic();
+    }
+
+    function scheduleResync() {
+      if (resizeRaf || disposed) return;
+      resizeRaf = window.requestAnimationFrame(() => {
+        resizeRaf = 0;
+        resync(false);
       });
-    }
-
-    /* ---------- Brushing ---------- */
-
-    function regrowDue() {
-      regrowTimer = 0;
-      if (disposed || reduceMotion) return;
-      const now = performance.now();
-      let nextDue = Number.POSITIVE_INFINITY;
-      let changed = false;
-      for (const target of targets) {
-        for (const particle of target.particles) {
-          if (particle.goneAt === null) continue;
-          const due = particle.goneAt + REGROW_AFTER_MS + (particle.bump % 1) * REGROW_SPREAD_MS + (particle.bump * 0.37);
-          if (now >= due) {
-            particle.depth = 1;
-            particle.goneAt = null;
-            changed = true;
-          } else if (due < nextDue) {
-            nextDue = due;
-          }
-        }
-      }
-      if (changed && targets.length > 0) {
-        refreshRects();
-        draw(now);
-      }
-      if (nextDue < Number.POSITIVE_INFINITY) {
-        regrowTimer = window.setTimeout(regrowDue, Math.max(60, nextDue - now + 40));
-      }
-    }
-
-    function scheduleRegrow() {
-      if (disposed || reduceMotion) return;
-      let earliest = Number.POSITIVE_INFINITY;
-      for (const target of targets) {
-        for (const particle of target.particles) {
-          if (particle.goneAt === null) continue;
-          const due = particle.goneAt + REGROW_AFTER_MS + (particle.bump % 1) * REGROW_SPREAD_MS;
-          if (due < earliest) earliest = due;
-        }
-      }
-      if (earliest === Number.POSITIVE_INFINITY) return;
-      if (regrowTimer) window.clearTimeout(regrowTimer);
-      regrowTimer = window.setTimeout(regrowDue, Math.max(60, earliest - performance.now() + 40));
-    }
-
-    function brush(clientX: number, clientY: number) {
-      if (reduceMotion || disposed) return;
-      const now = performance.now();
-      let hit = false;
-
-      for (const target of targets) {
-        const top = target.rect.top;
-        // Only the visible top edge responds, so the rest of the page is untouched.
-        if (top < topGuard) continue;
-        if (clientY < top - 10 || clientY > top + 22) continue;
-        if (clientX < target.rect.left || clientX > target.rect.right) continue;
-
-        const x0 = target.rect.left + target.inset;
-        const x1 = target.rect.right - target.inset;
-        for (const particle of target.particles) {
-          if (particle.depth <= 0) continue;
-          const sx = x0 + (x1 - x0) * particle.offset;
-          const distance = Math.abs(sx - clientX);
-          if (distance > BRUSH_RADIUS) continue;
-
-          particle.depth = 0;
-          particle.goneAt = now;
-          hit = true;
-
-          const drop = 1 + (Math.random() < 0.45 ? 1 : 0);
-          for (let i = 0; i < drop; i += 1) {
-            flakes.push({
-              x: sx + (Math.random() - 0.5) * 6,
-              y: top - 1.5,
-              vx: (sx - clientX) * 5 + (Math.random() - 0.5) * 36,
-              vy: -24 + Math.random() * 46,
-              r: 2 + Math.random() * 1.8,
-              born: now,
-              ttl: 560 + Math.random() * 280,
-            });
-          }
-        }
-      }
-
-      if (hit) {
-        scheduleRegrow();
-        ensureLoop();
-      }
     }
 
     /* ---------- Listeners ---------- */
 
     function onPointerMove(event: PointerEvent) {
-      brush(event.clientX + window.scrollX, event.clientY + window.scrollY);
+      const docX = event.clientX + window.scrollX;
+      const docY = event.clientY + window.scrollY;
+      const velX = hasPointer ? (docX - lastPointerX) * 28 : 0;
+      const velY = hasPointer ? (docY - lastPointerY) * 28 : 0;
+      lastPointerX = docX;
+      lastPointerY = docY;
+      hasPointer = true;
+      brush(docX, docY, velX, velY);
     }
+
     function onPointerDown(event: PointerEvent) {
-      brush(event.clientX + window.scrollX, event.clientY + window.scrollY);
+      const docX = event.clientX + window.scrollX;
+      const docY = event.clientY + window.scrollY;
+      lastPointerX = docX;
+      lastPointerY = docY;
+      hasPointer = true;
+      brush(docX, docY, 0, -40);
     }
-    function onScroll() {
-      // Canvas is document-sized and scrolls with the page, so snow stays
-      // glued to components with zero redraw. Only grow if page got taller.
-      if (document.documentElement.scrollHeight > height) { resizeCanvas(); collectElements(); draw(performance.now()); }
+
+    function onPointerUp() {
+      hasPointer = false;
     }
-    function onResize() {
-      resizeCanvas();
-      collectElements();
-      draw(performance.now());
-    }
+
     function onVisibilityChange() {
-      if (document.hidden) stopLoop();
-    }
-    function onMotionChange() {
-      reduceMotion = motionQuery.matches;
-      if (reduceMotion) {
-        stopLoop();
-        setBrushListeners(false);
-        refreshRects();
-        draw(performance.now());
-      } else {
-        setBrushListeners(true);
-        requestDraw();
+      if (document.hidden) stop();
+      else if (!reduceMotion) {
+        refreshSurfacePositions();
+        start();
       }
     }
+
+    function onMotionChange() {
+      reduceMotion = motionQuery.matches;
+      setBrushListeners(!reduceMotion);
+      if (reduceMotion) {
+        stop();
+        displacedFlakes = [];
+        drawFullStatic();
+      } else {
+        seedAmbientFlakes();
+        start();
+      }
+    }
+
     function setBrushListeners(enabled: boolean) {
       const method = enabled ? "addEventListener" : "removeEventListener";
       window[method]("pointermove", onPointerMove as EventListener, { passive: true } as AddEventListenerOptions);
       window[method]("pointerdown", onPointerDown as EventListener, { passive: true } as AddEventListenerOptions);
+      window[method]("pointerup", onPointerUp as EventListener, { passive: true } as AddEventListenerOptions);
     }
 
-    resizeCanvas();
-    collectElements();
-    draw(performance.now());
-
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    motionQuery.addEventListener("change", onMotionChange);
-    if (!reduceMotion) setBrushListeners(true);
-
-    // Web fonts arriving can nudge layout; redraw once they are ready.
+    // Initial pass + repaint once webfonts settle.
+    resync(true);
     document.fonts?.ready.then(() => {
-      if (!disposed) requestDraw();
+      if (!disposed) resync(false);
     });
 
-    /* ---------- Teardown ---------- */
+    // Observe document height / layout shifts (accordion open, async data load, route render).
+    const resizeObserver = new ResizeObserver(scheduleResync);
+    resizeObserver.observe(document.documentElement);
+    resizeObserver.observe(document.body);
+
+    const mutationObserver = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.type === "childList" || mutation.attributeName === "data-snow") {
+          scheduleResync();
+          return;
+        }
+      }
+    });
+    mutationObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-snow"] });
+
+    window.addEventListener("resize", scheduleResync);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    motionQuery.addEventListener("change", onMotionChange);
+
+    if (!reduceMotion) {
+      setBrushListeners(true);
+      start();
+    }
+
+    /* ---------- Cleanup ---------- */
 
     return () => {
       disposed = true;
-      stopLoop();
-      if (drawRaf) window.cancelAnimationFrame(drawRaf);
-      if (regrowTimer) window.clearTimeout(regrowTimer);
+      stop();
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
       setBrushListeners(false);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
+      window.removeEventListener("resize", scheduleResync);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       motionQuery.removeEventListener("change", onMotionChange);
     };
-  }, []);
+  }, [pathname]);
 
-  return <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-[60]" style={{width:"100%"}} />;
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute left-0 top-0 z-[40] print:hidden"
+    />
+  );
 }

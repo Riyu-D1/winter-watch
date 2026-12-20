@@ -113,7 +113,7 @@
     outline-color: var(--color-amber);
   }
 
-  /* Flat, calm controls: colour changes only, no lift, no coloured shadows. */
+  /* Calm tactile controls: crisp bevel edge, colour changes only, no lift. */
   .btn {
     @apply inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-[10px] border-2 border-transparent px-5 py-3 text-[0.95rem] font-extrabold leading-none transition-[background-color,border-color,color] duration-150 disabled:cursor-not-allowed disabled:opacity-55;
   }
@@ -127,19 +127,19 @@
   }
 
   .btn-primary {
-    @apply bg-navy text-white hover:bg-blue;
+    @apply bg-navy text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(15,39,64,0.18)] hover:bg-blue;
   }
 
   .btn-dark {
-    @apply bg-navy text-white hover:bg-blue;
+    @apply bg-navy text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(15,39,64,0.18)] hover:bg-blue;
   }
 
   .btn-secondary {
-    @apply border-line-strong bg-paper text-ink hover:border-blue hover:bg-frost;
+    @apply border-line-strong bg-paper text-ink shadow-[inset_0_1px_0_#fff,0_1px_2px_rgba(15,39,64,0.06)] hover:border-blue hover:bg-paper-soft;
   }
 
   .btn-amber {
-    @apply border-amber bg-amber text-ink hover:bg-[#f8c25c];
+    @apply border-[#d9971e] bg-amber text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_1px_2px_rgba(15,39,64,0.1)] hover:bg-[#f8c25c];
   }
 
   .btn-ghost {
@@ -147,11 +147,11 @@
   }
 
   .btn-danger {
-    @apply bg-help text-white hover:bg-[#981d13];
+    @apply bg-help text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(15,39,64,0.14)] hover:bg-[#981d13];
   }
 
   .field {
-    @apply min-h-12 w-full rounded-[10px] border border-line-strong bg-white px-3.5 py-3 text-base font-medium text-ink transition-[border-color] duration-150 placeholder:font-normal placeholder:text-muted/75;
+    @apply min-h-12 w-full rounded-[10px] border border-line-strong bg-white px-3.5 py-3 text-base font-medium text-ink shadow-[inset_0_1px_2px_rgba(15,39,64,0.05)] transition-[border-color] duration-150 placeholder:font-normal placeholder:text-muted/75;
   }
 
   .field:hover {
@@ -165,7 +165,7 @@
   }
 
   .panel {
-    @apply rounded-[18px] border border-line bg-paper;
+    @apply rounded-[18px] border border-[#c7d3de] bg-paper shadow-[0_1px_2px_rgba(15,39,64,0.05),0_6px_18px_rgba(15,39,64,0.045)];
   }
 
   .tag {

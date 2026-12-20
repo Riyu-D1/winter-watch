@@ -190,7 +190,7 @@ export default function HomePage() {
 
             <li
               data-snow
-              className="flex flex-col rounded-[18px] border-2 border-amber bg-amber-soft p-6"
+              className="flex flex-col rounded-[18px] border-2 border-[#d9971e] bg-amber-soft p-6 shadow-[0_1px_2px_rgba(15,39,64,0.05),0_6px_18px_rgba(15,39,64,0.045)]"
             >
               <span className="grid h-11 w-11 place-items-center rounded-[10px] bg-ink text-amber" aria-hidden="true">
                 <PhoneCall className="h-5 w-5" />

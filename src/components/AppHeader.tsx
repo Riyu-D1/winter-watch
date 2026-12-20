@@ -24,7 +24,7 @@ export function AppHeader({ streetCode, activeRole }: AppHeaderProps) {
   const code = streetCode ? encodeURIComponent(streetCode) : "";
 
   return (
-    <header data-snow-occluder className="no-print sticky top-0 z-50 border-b border-line bg-frost">
+    <header data-snow-occluder className="no-print sticky top-0 z-50 border-b border-line bg-frost shadow-[0_1px_0_rgba(15,39,64,0.04)]">
       <div className="wrap flex h-[4.4rem] items-center justify-between gap-4">
         <BrandMark />
         <nav aria-label="Main" className="flex items-center gap-1 sm:gap-2">
@@ -43,7 +43,7 @@ export function AppHeader({ streetCode, activeRole }: AppHeaderProps) {
       </div>
 
       {streetCode && activeRole ? (
-        <nav data-snow aria-label="Street views" className="border-t border-line bg-paper">
+        <nav aria-label="Street views" className="border-t border-line bg-paper">
           <div className="wrap flex gap-1.5 overflow-x-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {ROLE_TABS.map((tab) => {
               const active = tab.role === activeRole;

@@ -987,7 +987,7 @@ function CoordinatorView({
               </p>
             </section>
 
-            <section className="panel order-4 overflow-hidden lg:order-none" aria-labelledby="map-heading">
+            <section data-snow className="panel order-4 overflow-hidden lg:order-none" aria-labelledby="map-heading">
               <div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-4 pt-4 sm:px-6 sm:pt-5">
                 <div className="flex items-start gap-3.5">
                   <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-mist text-blue" aria-hidden="true">
